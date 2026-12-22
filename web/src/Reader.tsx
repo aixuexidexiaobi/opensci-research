@@ -23,11 +23,47 @@ function Thumb({pdf,n}:{pdf:PDFDocumentProxy,n:number}) {
   return <canvas ref={ref}/>
 }
 
-export default function Reader({doc,lib,back,read,start}:{doc:Doc,lib:LibraryState,back:()=>void,read:GoRead,start:number}) {
+export default function Reader({doc,lib,back,read,start,backLabel}:{backLabel:string,doc:Doc,lib:LibraryState,back:()=>void,read:GoRead,start:number}) {
   const [pdf,setPDF]=useState<PDFDocumentProxy>()
   const [toc,setToc]=useState<{title:string,page:number}[]>([])
   const [pages,setPages]=useState<string[]>([])
   const [page,go]=useState(start||doc.page)
+  const [languages,setLanguages]=useState<string[]>([])
+  const [language,chooseLanguage]=useState('')
+  const [scanning,progress]=useState('')
+  const [notice,status]=useState('')
+  const stopScan=useRef(false)
+  const emptyPages=pages.flatMap((p,i)=>p.trim()?[]:[i+1])
+  const native=!!pages[page-1]?.trim() && !doc.ocr?.[page]
+  useEffect(()=>{
+    stopScan.current=false
+    void post<string[]>('library/ocr/languages').then(list=>{
+      setLanguages(list)
+      chooseLanguage(list.find(v=>v==='en-US')||list[0]||'')
+    }).catch(e=>status(e.message))
+    return ()=>{stopScan.current=true}
+  },[doc.id])
+  async function scan(numbers:number[]){
+    stopScan.current=false
+    status('')
+    let recognized=0
+    try {
+      for(const n of numbers) {
+        if(stopScan.current)break
+        progress('正在识别第 '+n+' 页')
+        const res=await post<{text:string}>('library/ocr',{id:doc.id,page:n,language})
+        if(!res.text)continue
+        recognized++
+        setPages(old=>old.map((p,i)=>i+1===n?res.text:p))
+      }
+      status((stopScan.current?'已停止。':'')+(recognized?'已识别并保存 '+recognized+' 页。':'未识别到文字，请检查语言和图像清晰度。'))
+    } catch(e){status((e as Error).message)}
+    finally {
+      progress('')
+      if(recognized)void lib.reload().catch(e=>lib.fail(e.message))
+    }
+  }
+  const names=new Intl.DisplayNames(['zh-CN'],{type:'language'})
   const [zoom,scale]=useState(100)
   const [side,tab]=useState('AI 助手')
   const [outline,navigation]=useState('目录')
@@ -36,7 +72,7 @@ export default function Reader({doc,lib,back,read,start}:{doc:Doc,lib:LibrarySta
   const [width,resize]=useState(570)
   const area=useRef<HTMLDivElement>(null)
   const holder=useRef<HTMLDivElement>(null)
-  const jump=(n:number)=>{select(undefined);go(n)}
+  const jump=(n:number)=>{select(undefined);status('');go(n)}
   const matches=pages.flatMap((p,i)=>find.trim() && p.toLowerCase().includes(find.trim().toLowerCase())?[i+1]:[])
   useEffect(()=>{
     let stop=false
@@ -106,7 +142,7 @@ export default function Reader({doc,lib,back,read,start}:{doc:Doc,lib:LibrarySta
   }
   const marks=doc.marks.filter(m=>m.page===page)
   return <div className="reader">
-    <div className="row"><button onClick={back}><ArrowLeft size={17}/>我的文献</button><b>{doc.title}</b></div>
+    <div className="row"><button onClick={back}><ArrowLeft size={17}/>{backLabel}</button><b>{doc.title}</b></div>
     <div className="reader-grid">
       <div className="outline-pane">
         <div className="tabs">{['目录','缩略图'].map(n=><button className={outline===n?'chosen':''} key={n} onClick={()=>navigation(n)}>{n}</button>)}</div>
@@ -134,12 +170,24 @@ export default function Reader({doc,lib,back,read,start}:{doc:Doc,lib:LibrarySta
           </div>
         </div>
       </div>
-      <div className="readside"><div className="tabs">{['AI 助手','笔记','高亮'].map(t=><button key={t} className={side===t?'chosen':''} onClick={()=>tab(t)}>{t}</button>)}</div>
-        {side==='笔记'?<Notes doc={doc} lib={lib}/>:side==='高亮'?<>
+      <div className="readside"><div className="tabs">{['AI 助手','笔记','高亮','文字'].map(t=><button key={t} className={side===t?'chosen':''} onClick={()=>tab(t)}>{t}</button>)}</div>
+        {side==='文字'?<div className="stack ocr">
+          <b>第 {page} 页 · {doc.ocr?.[page]?'OCR 识别文字':native?'原生文本':'未检测到文本层'}</b>
+          <small>Windows 本机 OCR 仅处理扫描页。识别结果可用于查找、问答和对比，请对照 PDF 核实。</small>
+          {languages.length?<><label>识别语言<select disabled={!!scanning} value={language} onChange={e=>chooseLanguage(e.target.value)}>
+            {languages.map(lang=><option key={lang} value={lang}>{names.of(lang)||lang}</option>)}</select></label>
+            {scanning?<button className="outline" onClick={()=>{stopScan.current=true}}>{scanning} · 停止</button>:
+              <><button className="primary" disabled={native||!pages.length} onClick={()=>scan([page])}>{doc.ocr?.[page]?'重新识别本页':'识别本页'}</button>
+                {!!emptyPages.length && <button className="outline" onClick={()=>scan(emptyPages)}>识别全部无文本页 · {emptyPages.length} 页</button>}</>}
+          </>:<small>未找到本机识别语言。请在 Windows 语言设置中安装相应 OCR 组件。</small>}
+          {notice && <small role="status">{notice}</small>}
+          {pages[page-1]?.trim() && <div className="ocrtext">{pages[page-1]}</div>}
+        </div>:side==='笔记'?<Notes doc={doc} lib={lib}/>:side==='高亮'?<>
           {!doc.marks.length && <small>用鼠标选择 PDF 文字，然后点击上方的“高亮”。</small>}
           {doc.marks.map((m,i)=><blockquote key={i}>{m.text}<div className="row"><button onClick={()=>jump(m.page)}>第 {m.page} 页</button>
             <button onClick={()=>lib.edit(doc,{marks:doc.marks.filter((_,k)=>k!==i)}).catch(e=>lib.fail(e.message))}>取消高亮</button></div></blockquote>)}
-        </>:<><small>选择正文后可针对选区提问，或在页面下方切换到全文。</small>
+        </>:<>{pages.length>0 && !pages[page-1]?.trim()?<button className="outline scanpage" onClick={()=>tab('文字')}>扫描页 · 打开文字识别</button>:
+            <small>{doc.ocr?.[page]?'本页使用 OCR 识别结果，请对照原图。':'选择正文后可针对选区提问，或在页面下方切换到全文。'}</small>}
           <Ask key={page} lib={lib} doc={doc} page={page} selection={selection?.text} read={(id,p)=>id===doc.id?jump(p!):read(id,p)}/></>}
       </div>
     </div>

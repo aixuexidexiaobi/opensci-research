@@ -8,8 +8,8 @@ from defusedxml import ElementTree
 from .references import DOI_RE, REF_HEAD_RE
 from .scholarly import parse_doi
 
-NUM = re.compile(r'\[(\d{1,4}(?:\s*[,;–—-]\s*\d{1,4})*)\](?:\s*[-–—]\s*\[(\d{1,4})\])?')
-NUMBERED = re.compile(r'(?m)^\s*(?:\[(\d{1,4})\]|(\d{1,4})[.)])\s*(?=\D)')
+NUM = re.compile(r'[\[［]\s*(\d{1,4}(?:\s*[,，;；–—-]\s*\d{1,4})*)\s*[\]］](?:\s*[-–—]\s*[\[［]\s*(\d{1,4})\s*[\]］])?')
+NUMBERED = re.compile(r'(?m)^\s*(?:[\[［]\s*(\d{1,4})\s*[\]］]|(\d{1,4})[.)])\s*(?=\D)')
 NAME = re.compile(r"(?m)^([A-Z][\w’'-]+),\s+[A-Z]\.[^\n]{0,180}?\(((?:19|20)\d\d[a-z]?)\)")
 BOUNDARY = re.compile(r'(?<=[.!?])\s+|(?<=[。！？])\s*')
 SECTION = re.compile(r'(?im)^(?:[IVX\d.]+\s+)?(introduction|background|methods|materials and methods|'
@@ -137,7 +137,7 @@ def xml_contexts(raw, target, citing):
 
 
 def includes(match, number):
-    parts = re.split(r'[,;]', match[1])
+    parts = re.split(r'[,，;；]', match[1])
     for part in parts:
         ends = [int(x) for x in re.split('[-–—]', part)]
         if ends[0] <= number <= (int(match[2]) if match[2] else ends[-1]):
@@ -171,17 +171,29 @@ def find_entries(refs, target):
         yield re.compile(pattern, re.I), reference, method
 
 
-def pdf_contexts(raw, target, citing):
+def pdf_contexts(raw, target, citing, *, local=False, recognized=None):
     try:
         doc = read_pdf(raw)
     except ValueError as exc:
         raise Unverified(str(exc)) from exc
     title = doc['title']
+    if local and recognized:
+        for i, text in enumerate(doc['pages']):
+            if not text.strip() and str(i+1) in recognized:
+                doc['pages'][i] = recognized[str(i+1)]
     pages = [re.sub(r'(?m)^[ \t]*\d{1,4}[ \t]*\n', '', page.replace('\f',' ')) for page in doc['pages']]
     if not any(t.strip() for t in pages):
         raise Unverified('没有可读取的文字，可能是扫描件。')
     first = REF_HEAD_RE.split('\n'.join(pages[:2]), maxsplit=1)[0]
-    if not (match_ref(citing, first) or match_ref(citing, title) or
+    if local:
+        header = REF_HEAD_RE.split(pages[0], maxsplit=1)[0]
+        ids = {parse_doi(d) for d in DOI_RE.findall(header)} - {''}
+        actual = compact(citing['title'])
+        in_title = len(actual) >= 15 and (actual == compact(title) or actual in compact(first))
+        correct_doi = citing.get('doi') and citing['doi'] in ids
+        if (citing.get('doi') and ids and not correct_doi) or not (correct_doi or in_title):
+            raise Unverified('请选中这篇施引论文的 PDF。首页 DOI 或完整题名与所选记录不符。')
+    elif not (match_ref(citing, first) or match_ref(citing, title) or
             (len(compact(citing['title'])) >= 15 and compact(citing['title']) in compact(first))):
         raise Unverified('PDF 首页与施引论文的题名或 DOI 未能匹配。')
     text = '\n\f\n'.join(pages)
@@ -208,7 +220,8 @@ def pdf_contexts(raw, target, citing):
                         match = entry.search(line)
                         grouped = len(re.findall(r'\b(?:19|20)\d{2}\b', line)) > 1
                     if match:
-                        hits.append(context(lines, i, match[0], ref, method + (' · 编号' if isinstance(entry, int) else ' · 作者年份'),
+                        label = method + (' · OCR' if recognized else '')
+                        hits.append(context(lines, i, match[0], ref, label + (' · 编号' if isinstance(entry, int) else ' · 作者年份'),
                                             grouped, section=section, page=page))
                         break
     return hits

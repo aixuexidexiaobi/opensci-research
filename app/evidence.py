@@ -6,6 +6,7 @@ from contextlib import closing
 from threading import Lock
 
 from . import fulltext
+from .incoming import Unverified, pdf_contexts
 from .research import encode, stamp, work_key
 
 
@@ -48,7 +49,20 @@ class Evidence:
         previous = self.read(target, citing)
         if previous and (not retry or previous['contexts']):
             return previous
-        result = fulltext.locate(a, b)
+        return self.store_result(target, citing, fulltext.locate(a, b))
+
+    def local_pdf(self, target, citing, raw, doc_id='', recognized=None):
+        a, b = self.pair(target, citing)
+        previous = self.read(target, citing)
+        if previous and previous['contexts']:
+            return previous
+        hits = pdf_contexts(raw, a, b, local=True, recognized=recognized)
+        if not hits:
+            raise Unverified('已匹配施引论文，但未在正文中定位到目标引文。请检查参考文献和编号。')
+        return self.store_result(target, citing, dict(status='matched', format='PDF', local=True,
+                                                      doc_id=doc_id, contexts=hits))
+
+    def store_result(self, target, citing, result):
         result['checked'] = stamp()
         for i, ctx in enumerate(result['contexts']):
             ctx['id'] = hashlib.sha256(encode([target, citing, i, ctx]).encode()).hexdigest()[:24]

@@ -144,3 +144,10 @@ input[type=checkbox]{accent-color:var(--teal)}
   .brand{display:none}
   .askform .tools{gap:6px}
 }
+.ocr select,.ocr button,.scanpage{margin-top:6px;width:100%;padding:8px}
+.ocrtext{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;background:#f4f8f9;padding:14px;border-radius:10px;line-height:1.7}
+.ocr small{line-height:1.6}
+.readside .tabs{flex-wrap:wrap}
+.providers{margin:12px 0}
+.providers summary{cursor:pointer;color:#246961;font-size:14px;padding:7px 0}
+.providers[open] .summary{margin-top:5px}

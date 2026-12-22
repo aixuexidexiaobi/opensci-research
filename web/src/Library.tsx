@@ -5,13 +5,14 @@ import type { Work } from './Papers'
 
 export type Mark = {page:number,text:string,rects:number[][]}
 export type Doc = {id:string,title:string,author:string,doi:string,year:string,project:string,tags:string,note:string,
-  count:number,starred:boolean,last:number,page:number,marks:Mark[],key?:string,candidates:string[]}
+  count:number,starred:boolean,last:number,page:number,marks:Mark[],ocr?:Record<number,string>,key?:string,candidates:string[]}
 export type Shelf = {docs:Doc[],projects:string[]}
 export type GoRead = (id:string,page?:number)=>void
 export type Edit = (d:Doc,patch:Partial<Doc>)=>Promise<void>
 
 export function useShelf(notify:(msg:string)=>void,fail:(text:string)=>void) {
   const [shelf,setShelf] = useState<Shelf>({docs:[],projects:[]})
+  const drafts=useRef(new Map<string,string>())
   const [project,setProject] = useState('')
   const [selected,select] = useState<string[]>([])
   const [active,focus] = useState('')
@@ -56,7 +57,7 @@ export function useShelf(notify:(msg:string)=>void,fail:(text:string)=>void) {
     else if (selected.length<12) select([...selected,id])
     else notify('每次最多选择 12 篇')
   }
-  return {shelf,project,setProject,selected,select,active,focus,edit,addProject,collect,upload,docs,toggle,fail,notify}
+  return {shelf,reload,drafts,project,setProject,selected,select,active,focus,edit,addProject,collect,upload,docs,toggle,fail,notify}
 }
 export type LibraryState = ReturnType<typeof useShelf>
 
@@ -95,9 +96,26 @@ function Inspector({d,lib,read,search}:{d:Doc,lib:LibraryState,read:GoRead,searc
 }
 
 export function Notes({doc,lib}:{doc:Doc,lib:LibraryState}) {
-  const [note,change]=useState(doc.note)
-  return <div className="stack"><label>文献笔记<textarea value={note} onChange={e=>change(e.target.value)} rows={5} maxLength={24000} placeholder="记录观点、疑问和下一步想法…"/></label>
-    <button className="outline" disabled={note===doc.note} onClick={()=>lib.edit(doc,{note}).then(()=>lib.notify('笔记已保存')).catch(e=>lib.fail(e.message))}>{note===doc.note?'已保存':'保存笔记'}</button>
+  const drafts=lib.drafts.current
+  const [note,change]=useState(drafts.get(doc.id)??doc.note)
+  const [saving,setSaving]=useState(false)
+  async function save(){
+    setSaving(true)
+    try{
+      await lib.edit(doc,{note})
+      if(drafts.get(doc.id)===note)drafts.delete(doc.id)
+      lib.notify('笔记已保存')
+    }catch(e){lib.fail((e as Error).message)}
+    finally{setSaving(false)}
+  }
+  return <div className="stack"><label>文献笔记<textarea disabled={saving} value={note} onChange={e=>{
+    const value=e.target.value
+    if(value===doc.note)drafts.delete(doc.id)
+    else drafts.set(doc.id,value)
+    change(value)
+  }} rows={5} maxLength={24000} placeholder="记录观点、疑问和下一步想法…"/></label>
+    {note!==doc.note && <small>本次打开期间暂存草稿，退出前请保存。</small>}
+    <button className="outline" disabled={saving||note===doc.note} onClick={save}>{saving?'正在保存…':note===doc.note?'已保存':'保存笔记'}</button>
   </div>
 }
 

@@ -42,10 +42,11 @@ export function exportReport(target: Work, works: Work[]) {
       const place = c.page?'PDF 第 '+c.page+' 页':'正文第 '+c.paragraph+' 段'
       const source = c.manual?'人工复核':c.ai?'AI · '+c.ai.model:'尚未判定'
       content.push('<section><b>'+labels[decision(c)]+'</b>　'+html(source)+'　'+html(c.section)+' · '+place+'　',
-        link(ev.url+(c.page?'#page='+c.page:'')), c.grouped?'　<strong>合并引用</strong>':'',
+        ev.local?'本机补充的施引 PDF':link(ev.url+(c.page?'#page='+c.page:'')), c.grouped?'　<strong>合并引用</strong>':'',
         '<blockquote>'+html(c.sentence)+'</blockquote>')
+      if (!c.manual && !c.ai) content.push('<p>本机初筛（不计入判读）　'+html(c.hint.reason)+(c.hint.cue?'　“'+html(c.hint.cue)+'”':'')+'</p>')
       if (c.manual?.reason) content.push('<p>复核依据　'+html(c.manual.reason)+'</p>')
-      if (c.ai) content.push('<p>AI 建议 · '+html(c.ai.model)+' · '+labels[c.ai.stance]+'　'+html(c.ai.reason)+'</p>')
+      if (c.ai) content.push('<p>AI 建议 · '+html(c.ai.model)+' · '+labels[c.ai.stance]+'　'+html(c.ai.reason)+'</p><p>逐字引句　'+html(c.ai.quote)+'</p>')
       content.push('<details><summary>上下文与匹配条目</summary><p>'+html(c.before.join(' '))+' <b>'+html(c.sentence)+'</b> '+html(c.after.join(' '))+
         '</p><small>'+html(c.method)+'　'+html(c.reference)+'</small></details></section>')
     }

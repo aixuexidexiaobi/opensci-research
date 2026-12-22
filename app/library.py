@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from . import ocr
 from .pdf_text import read_pdf
 from .research import encode, stamp, work_key
 from .scholarly import parse_doi
@@ -18,6 +19,11 @@ from .scholarly import parse_doi
 
 class DocId(BaseModel):
     id: str = Field(pattern='^[a-f0-9]{32}$')
+
+
+class ScanPage(DocId):
+    page: int = Field(ge=1, le=350)
+    language: str = Field(min_length=2, max_length=48)
 
 
 class Highlight(BaseModel):
@@ -67,6 +73,13 @@ class Collection:
             raise HTTPException(404,'本机文献库没有该文献。')
         return json.loads(row[0]), json.loads(row[1] or '[]')
 
+    def pdf(self, doc_id):
+        with closing(self.connect()) as db:
+            row=db.execute('SELECT pdf FROM documents WHERE id=?',(doc_id,)).fetchone()
+        if not row or not row[0]:
+            raise HTTPException(404,'此记录尚未附加 PDF。')
+        return row[0]
+
     def import_pdf(self, raw, filename, project='', attach=''):
         try:
             doc = read_pdf(raw)
@@ -107,6 +120,26 @@ class Collection:
             db.execute('INSERT INTO documents VALUES (?,?,?,?,?)',
                        (info['id'],digest,encode(info),encode(pages or []),raw))
             return dict(doc=info,duplicated=False)
+
+    def scan(self, body):
+        doc, pages = self.get(body.id)
+        n = body.page
+        if n > len(pages):
+            raise HTTPException(400,'页码超出范围。')
+        if pages[n-1].strip() and str(n) not in doc.get('ocr', {}):
+            raise HTTPException(409,'此页有原生文本，已保留原文。')
+        text = ocr.read_page(self.pdf(body.id), n, body.language)
+        if not text:
+            return {'text':''}
+        # A long OCR job can overlap note edits and page changes. Re-read under the write lock.
+        with closing(self.connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            current = db.execute('SELECT info,pages FROM documents WHERE id=?',(body.id,)).fetchone()
+            info, pages = map(json.loads, current)
+            pages[n-1] = text
+            info.setdefault('ocr', {})[str(n)] = body.language
+            db.execute('UPDATE documents SET info=?,pages=? WHERE id=?',(encode(info),encode(pages),body.id))
+        return {'text':text}
 
     def edit(self, change):
         updates=change.model_dump(mode='json',exclude_none=True,exclude={'id'})
@@ -185,6 +218,14 @@ def routes(library):
     def edit(change: Edit):
         return library.edit(change)
 
+    @router.post('/ocr/languages')
+    def languages():
+        return ocr.languages()
+
+    @router.post('/ocr')
+    def scan(body: ScanPage):
+        return library.scan(body)
+
     @router.post('/content')
     def content(body: DocId):
         _,pages=library.get(body.id)
@@ -192,23 +233,20 @@ def routes(library):
 
     @router.post('/file')
     def file(body: DocId):
-        with closing(library.connect()) as db:
-            row=db.execute('SELECT pdf FROM documents WHERE id=?',(body.id,)).fetchone()
-        if not row or not row[0]:
-            raise HTTPException(404,'此记录尚未附加 PDF。')
-        return Response(row[0],media_type='application/pdf')
+        return Response(library.pdf(body.id),media_type='application/pdf')
 
     @router.post('/references')
     def outgoing(body: Target):
-        return bibliography(library,body.key)
+        return bibliography(library,body.key,body.offset)
 
     return router
 
 class Target(BaseModel):
+    offset: int = Field(default=0,ge=0)
     key: str = Field(pattern='^[a-f0-9]{32}$')
 
 
-def bibliography(library, key):
+def bibliography(library, key, offset=0):
     with closing(library.connect()) as db:
         row=db.execute('SELECT result FROM reports WHERE id=?',(key,)).fetchone()
     if not row:
@@ -224,13 +262,26 @@ def bibliography(library, key):
     try:
         author=api.get_json(api.OA,api.OPEN+'/'+oa,select='id,referenced_works')
         ids=[s.split('/')[-1] for s in author.get('referenced_works') or [] if re.fullmatch(r'W[0-9]+',s.split('/')[-1])]
-        if not ids:
-            return dict(total=0,works=[])
-        results=api.get_json(api.OA,api.OPEN,filter='openalex_id:'+'|'.join(ids[:50]),per_page=50,select=api.FIELDS)
-        papers=[api.openalex(w) for w in results['results']]
+        ids=list(dict.fromkeys(ids))
+        batch=ids[offset:offset+50]
+        if not batch:
+            return dict(total=len(ids),works=[],next=None)
+        results=api.get_json(api.OA,api.OPEN,filter='openalex_id:'+'|'.join(batch),per_page=50,select=api.FIELDS)
+        papers_by_id={w['id'].split('/')[-1]:api.openalex(w) for w in results['results']}
+        # Some works are available by ID but absent from the batched search.
+        missing=[k for k in batch if k not in papers_by_id]
+        if len(missing)<=3:
+            for wid in missing:
+                try:
+                    item=api.get_json(api.OA,api.OPEN+'/'+wid,select=api.FIELDS)
+                    if item.get('id','').split('/')[-1]==wid:
+                        papers_by_id[wid]=api.openalex(item)
+                except api.LookupFailure:
+                    pass
+        papers=[papers_by_id[k] for k in batch if k in papers_by_id]
         for w in papers:
             w['key']=work_key(w)
             w.pop('pdf',None)
-        return dict(total=len(ids),works=papers)
+        return dict(total=len(ids),works=papers,next=offset+50 if offset+50<len(ids) else None)
     except api.LookupFailure as exc:
         raise HTTPException(502,str(exc)) from None

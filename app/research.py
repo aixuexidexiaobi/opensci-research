@@ -18,6 +18,8 @@ def encode(value):
 
 
 def work_key(w):
+    if w.get('edge_key'):
+        return w['edge_key']
     kind = next(k for k in ('doi', 'oa_id', 'ss_id', 'pmcid') if w.get(k))
     return hashlib.sha256(f'{kind}:{w[kind]}'.encode()).hexdigest()[:32]
 
@@ -74,6 +76,20 @@ class Research:
             row = db.execute('SELECT result FROM reports WHERE id=?', (key,)).fetchone()
             if row:
                 report = json.loads(row[0])
+                # Keep reviews addressable when a second index later supplies a DOI.
+                old = [w for w in report['works'] if not w.get('edge_key')]
+                if old:
+                    keys = set()
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='evidence'").fetchone():
+                        keys = {r[0] for r in db.execute('SELECT citing FROM evidence WHERE target=?', (key,))}
+                    for work in old:
+                        primary = work_key(work)
+                        alternatives = {work_key({field:work[field]}) for field in ('oa_id','ss_id','pmcid')
+                                        if work.get(field)} & keys
+                        work['edge_key'] = (alternatives.pop() if primary not in keys and len(alternatives)==1
+                                            else primary)
+                    with db:
+                        db.execute('UPDATE reports SET result=? WHERE id=?', (encode(report), key))
                 if action == 'open' and report['pages'] and not email:
                     return dict(report, cached=True, added=0, warnings=[])
             else:
@@ -116,6 +132,7 @@ class Research:
                 report['updated'] = stamp()
                 break
             for w in report['works']:
+                w.setdefault('edge_key', work_key(w))
                 w['shared'] = self_citation(target, w)
             if pages:
                 with db:

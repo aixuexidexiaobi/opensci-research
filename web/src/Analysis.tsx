@@ -10,7 +10,7 @@ function save(blob:Blob,name:string){
   a.href=URL.createObjectURL(blob);a.download=name;a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 }
-type Cell = {page:number,text:string}
+type Cell = {page:number,text:string,ocr?:boolean}
 type MatrixData = {fields:string[],columns:{id:string,cells:Record<string,Cell>}[]}
 export function Matrix({lib,back,read}:{lib:LibraryState,back:()=>void,read:GoRead}){
   const [data,setData]=useState<MatrixData>()
@@ -36,9 +36,9 @@ export function Matrix({lib,back,read}:{lib:LibraryState,back:()=>void,read:GoRe
       <tbody>{data.fields.map(field=><tr key={field}><th>{field}</th>{data.columns.map(c=>{
         const cell=c.cells[field]
         return <td key={c.id} className={picked?.id===c.id&&picked.field===field?'focus':''}>
-          {cell?<button onClick={()=>pick({id:c.id,field,cell})}><span>{cell.text}</span><em>第 {cell.page} 页 ↗</em></button>:<small>{find(c.id).count?'未识别到证据':'未附加 PDF'}</small>}
+          {cell?<button onClick={()=>pick({id:c.id,field,cell})}><span>{cell.text}</span><em>第 {cell.page} 页{cell.ocr?' · OCR':''} ↗</em></button>:<small>{find(c.id).count?'未识别到证据':'未附加 PDF'}</small>}
         </td>})}</tr>)}</tbody></table></div>}
-    {picked && <blockquote className="proof"><div className="row"><b>原文依据 · {picked.field} · 第 {picked.cell.page} 页</b>
+    {picked && <blockquote className="proof"><div className="row"><b>原文依据 · {picked.field} · 第 {picked.cell.page} 页{picked.cell.ocr?' · OCR':''}</b>
       <button onClick={()=>read(picked.id,picked.cell.page)}>定位原文 ↗</button></div>
       <small>{find(picked.id).title}</small><p>{picked.cell.text}</p></blockquote>}
   </>
@@ -105,7 +105,7 @@ export function RefCheck(){
   </>
 }
 
-type Bibliography={total:number,works:Work[]}
+type Bibliography={total:number,works:Work[],next:number|null}
 export function Connections({target,works,search,collect}:{target:Work,works:Work[],search:(q:string)=>void,collect:(w:Work)=>void}) {
   const [data,setData]=useState<Bibliography>()
   const [error,fail]=useState('')
@@ -114,8 +114,19 @@ export function Connections({target,works,search,collect}:{target:Work,works:Wor
   const [page,turn]=useState(0)
   const [zoom,scale]=useState(1)
   const area=useRef<HTMLDivElement>(null)
-  const load=()=>{fail('');void post<Bibliography>('library/references',{key:target.key}).then(setData).catch(e=>fail(e.message))}
-  useEffect(load,[target.key])
+  const [loading,setLoading]=useState(false)
+  async function load(offset=0){
+    fail('');setLoading(true)
+    try {
+      const batch=await post<Bibliography>('library/references',{key:target.key,offset})
+      const previous=offset && data?data.works:[]
+      const combined=new Map([...previous,...batch.works].map(w=>[w.key,w]))
+      setData({...batch,works:Array.from(combined.values())})
+      if(previous.length && combined.size>previous.length)turn(Math.floor(previous.length/6))
+    }catch(e){fail((e as Error).message)}
+    finally{setLoading(false)}
+  }
+  useEffect(()=>{void load()},[target.key])
   const incoming=works.filter(w=>!kind || (kind==='pending'&&!w.evidence?.contexts.length) || w.evidence?.contexts.some(c=>decision(c)===kind))
   const left=data?.works||[]
   const color=(w:Work)=>{
@@ -130,10 +141,13 @@ export function Connections({target,works,search,collect}:{target:Work,works:Wor
       <select aria-label="施引立场" value={kind} onChange={e=>{choose(e.target.value);turn(0);pick(target)}}><option value="">全部施引类型</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
       <button onClick={reset}><RotateCcw size={15}/>重置视图</button>
       <button onClick={()=>document.fullscreenElement?document.exitFullscreen():area.current?.requestFullscreen()}>切换全屏</button></div></div>
-    <p className="note">左侧为目标论文引用的文献（显示前 50 篇），右侧为已加载的施引论文。颜色按已判定引文标记，灰色需核实。点击节点查看详情。</p>
-    {error && <p className="alert">{error} <button onClick={load}>重试</button></p>}
+    <div className="row wrap graph-note"><small>左侧是目标论文引用的文献，右侧是引用它的论文。节点颜色仅反映人工和模型判读。</small>
+      {loading?<small role="status">正在加载参考文献…</small>:data?.next!=null &&
+        <button className="outline" onClick={()=>load(data.next!)}>加载更多参考文献</button>}</div>
+    {error && <p className="alert">{error} <button disabled={loading} onClick={()=>load(data?.next||0)}>重试</button></p>}
+    {data && data.next===null && left.length<data.total && <small>来源共列出 {data.total} 个标识，可查到 {left.length} 篇题录。</small>}
     <div className="network">
-      <section><div className="row"><b>参考文献 {data?.total??'…'}</b><b>目标论文</b><b>施引论文 {incoming.length}</b></div>
+      <section><div className="row"><b>参考文献 {left.length} / {data?.total??'…'}</b><b>目标论文</b><b>施引论文 {incoming.length}</b></div>
         <div className="diagram"><svg viewBox="0 0 760 490" style={{width:zoom*100+'%'}} role="group" aria-label="一层引用网络">
           {columns.flatMap((col,j)=>col.map((w,i)=>{
             const y=245+(i-(col.length-1)/2)*78

@@ -64,3 +64,23 @@ mark{background:#ffe8a6;border-radius:3px;padding:1px 3px}
  .tabs{flex-wrap:wrap;gap:12px}
 }
 .report-file{padding:7px 15px;font-weight:550}
+.triage{background:#f7fafb;border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.triage .counters{border:0;padding-bottom:0;margin-top:10px}
+.triage .find{width:min(100%,300px);background:white;margin:0}
+.triage p,.cue{color:#47646b;font-size:14px;line-height:1.7;margin:13px 0}
+.switcher{display:flex;gap:3px;padding:4px;border-radius:9px;background:#e8eff1}
+.switcher button{padding:7px 13px;font-size:14px;color:#47636c}
+.switcher button[aria-pressed=true]{background:white;color:#016e61;font-weight:650;border-radius:6px;box-shadow:0 1px 4px #18394218}
+.subset{padding:15px 0 4px;font-size:14px}
+.quote .cue{margin-top:-5px}
+.supply{width:min(550px,92vw);overflow-wrap:anywhere}
+.supply .stack,.graph-note{margin:18px 0 4px}
+.supply input,.supply select{margin-top:8px;width:100%}
+.graph-note{margin-bottom:18px}
+.graph-note button{padding:7px 12px;font-size:14px}
+.extract button{margin-left:0}
+.extract button:first-child{margin-right:auto}
+@media(max-width:640px){
+ .triage{padding:10px}
+ .switcher button{padding:6px 8px}
+}

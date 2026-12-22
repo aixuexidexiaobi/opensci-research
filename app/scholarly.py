@@ -29,7 +29,7 @@ class LookupFailure(Exception):
 
 
 def get_json(source, url, **params):
-    headers = {'User-Agent': 'OpenSciResearch/1.0.0', 'Accept': 'application/json'}
+    headers = {'User-Agent': 'OpenSciResearch/1.1.0', 'Accept': 'application/json'}
     if source == OA and os.getenv('OPENALEX_API_KEY'):
         params['api_key'] = os.environ['OPENALEX_API_KEY']
     if source == SS and os.getenv('S2_API_KEY'):

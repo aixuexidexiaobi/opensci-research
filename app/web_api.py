@@ -12,7 +12,8 @@ from typing import Literal
 
 from .research import Research, work_key
 from .evidence import Evidence
-from .stance import assess
+from .stance import assess, with_hints
+from .incoming import Unverified
 from .scholarly import parse_doi
 
 STATIC = Path(__file__).resolve().parent.parent / 'web' / 'dist'
@@ -78,7 +79,7 @@ def create_app(db_path, host, stop):
             return JSONResponse({'detail': '仅允许本机网页访问。'}, 403)
         if request.method == 'POST':
             size = headers.get('content-length', '')
-            limit = PDF_LIMIT if request.url.path in ('/api/pdf','/api/library/import','/api/references/parse') else 262144
+            limit = PDF_LIMIT if request.url.path in ('/api/pdf','/api/library/import','/api/references/parse','/api/extract/pdf') else 262144
             if not size.isdigit() or int(size) > limit:
                 return JSONResponse({'detail': '请使用不超过 32 MB 的 PDF 或缩短输入内容。'}, 413)
         response = await call_next(request)
@@ -103,7 +104,7 @@ def create_app(db_path, host, stop):
             saved = evidence.records(body.key)
             for work in result['works']:
                 work['key'] = work_key(work)
-                work['evidence'] = saved.get(work['key'])
+                work['evidence'] = with_hints(saved.get(work['key']))
                 work['has_pdf'] = bool(work.pop('pdf', None))
             return result
         except KeyError as e:
@@ -114,7 +115,25 @@ def create_app(db_path, host, stop):
     @app.post('/api/extract')
     def extract(body: Pair):
         try:
-            return evidence.extract(body.key, body.citing, body.retry)
+            return with_hints(evidence.extract(body.key, body.citing, body.retry))
+        except KeyError:
+            raise HTTPException(404, '该施引论文未收录，请重新打开报告。') from None
+
+    @app.post('/api/extract/pdf')
+    async def local_pdf(request: Request, key: str, citing: str, doc_id: str = ''):
+        from starlette.concurrency import run_in_threadpool
+        if not all(re.fullmatch('[a-f0-9]{32}', value) for value in (key, citing, doc_id or key)):
+            raise HTTPException(400, '请从施引论文列表中选择记录。')
+        try:
+            raw = await run_in_threadpool(collection.pdf, doc_id) if doc_id else await request.body()
+            recognized = {}
+            if doc_id:
+                doc, pages = await run_in_threadpool(collection.get, doc_id)
+                recognized = {n:pages[int(n)-1] for n in doc.get('ocr', {})}
+            record = await run_in_threadpool(evidence.local_pdf, key, citing, raw, doc_id, recognized)
+            return with_hints(record)
+        except Unverified as e:
+            raise HTTPException(422, str(e)) from None
         except KeyError:
             raise HTTPException(404, '该施引论文未收录，请重新打开报告。') from None
 
@@ -122,7 +141,7 @@ def create_app(db_path, host, stop):
     def review(body: Review):
         try:
             value = dict(stance=body.stance, reason=body.reason.strip()) if body.stance else None
-            return evidence.annotate(body.key, body.citing, body.cid, 'manual', value)
+            return with_hints(evidence.annotate(body.key, body.citing, body.cid, 'manual', value))
         except KeyError:
             raise HTTPException(404, '引文已变动，请重新打开报告。') from None
 
@@ -132,7 +151,7 @@ def create_app(db_path, host, stop):
             a, b = evidence.pair(body.key, body.citing)
             ctx = evidence.find(evidence.read(body.key, body.citing), body.cid)
             value = assess(a, b, ctx, body.provider, body.model, body.secret, body.consent)
-            return evidence.annotate(body.key, body.citing, body.cid, 'ai', value)
+            return with_hints(evidence.annotate(body.key, body.citing, body.cid, 'ai', value))
         except PermissionError:
             raise HTTPException(403, '需要先确认使用云端分析。') from None
         except (KeyError, ValueError, TypeError, AttributeError):

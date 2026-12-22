@@ -43,11 +43,11 @@ function App() {
   const title = titles[view]
   const [message,notify]=useState('')
   const [graph,showGraph]=useState(false)
-  const [opened,reading]=useState({id:'',page:0})
+  const [opened,reading]=useState({id:'',page:0,fromReport:false})
   const [chat,setChat]=useState(0)
   const lib=useShelf(notify,setError)
   const current=lib.shelf.docs.find(d=>d.id===opened.id)
-  const read=(id:string,page=0)=>{reading({id,page});navigate('reader')}
+  const read=(id:string,page=0)=>{reading({id,page,fromReport:view==='report'});navigate('reader')}
   useEffect(()=>{document.title='OpenSci Research · '+title},[title])
   useEffect(()=>{if(message){const t=setTimeout(()=>notify(''),3200);return ()=>clearTimeout(t)}},[message])
   function project(name:string){lib.setProject(name);lib.select([]);lib.focus('');navigate('library')}
@@ -138,7 +138,7 @@ function App() {
       </div>}
       <div className="foot">
         <button onClick={() => show('数据源设置')}><Settings size={19}/>设置</button>
-        <small>v1.0.0</small>
+        <small>v1.1.0</small>
       </div>
     </aside>
     <main>
@@ -151,7 +151,7 @@ function App() {
         {message && <p role="status" className="loading">{message}</p>}
         {view==='assistant' && <Ask key={chat} lib={lib} read={read}/>}
         {view==='library' && <Library key={lib.project} lib={lib} read={read} search={search} compare={()=>navigate('matrix')} ask={()=>{setChat(c=>c+1);navigate('assistant')}}/>}
-        {view==='reader' && current && <Suspense fallback={<p>打开 PDF…</p>}><Reader key={current.id+':'+opened.page} start={opened.page} doc={current} lib={lib} read={read} back={()=>navigate('library')}/></Suspense>}
+        {view==='reader' && current && <Suspense fallback={<p>打开 PDF…</p>}><Reader key={current.id+':'+opened.page} start={opened.page} doc={current} lib={lib} read={read} backLabel={opened.fromReport?'返回引文分析':'我的文献'} back={()=>navigate(opened.fromReport?'report':'library')}/></Suspense>}
         {view==='matrix' && <Matrix lib={lib} back={()=>navigate('library')} read={read}/>}
         {view==='check' && <RefCheck/>}
         {view === 'search' && <>
@@ -203,7 +203,9 @@ function App() {
           <div className="tabs"><button className={!graph?'chosen':''} onClick={()=>showGraph(false)}>被引分析</button>
             <button className={graph?'chosen':''} onClick={()=>showGraph(true)}>引用关系网络</button>
             {save(target)}</div>
-          {graph ? <Connections target={target} works={report.works} search={search} collect={w=>lib.collect(w,target.key)}/> : <>
+          {graph ? <Connections key={target.key} target={target} works={report.works} search={search} collect={w=>lib.collect(w,target.key)}/> : <>
+          <details className="providers" open={!report.works.some(w=>w.evidence?.contexts.length)}>
+          <summary>已收集 {report.works.length} 篇施引论文　·　查看来源、刷新或加载下一批</summary>
           <div className="summary">
             <div><b>已收集施引论文</b><strong>{report.works.length.toLocaleString()} <span>篇</span></strong>
               <small>{report.cached?'本地记录':report.updated?'本次新增 '+report.added+' 篇':'尚未获取'}</small></div>
@@ -217,7 +219,8 @@ function App() {
               </div>})}</section>
           </div>
           <p className="note">{report.updated && '更新于 '+date(report.updated)+' · '}已按论文去重。年份以来源记录为准，引用关系不代表支持或质疑。</p>
-          {report.works.length ? <EvidenceBoard collect={w=>lib.collect(w,target.key)} key={target.key} works={report.works} target={target.key!} busy={!!busy}
+          </details>
+          {report.works.length ? <EvidenceBoard docs={lib.shelf.docs} read={read} collect={w=>lib.collect(w,target.key)} key={target.key} works={report.works} target={target.key!} busy={!!busy}
             replace={(w,value) => setReport(r => !r || r.target.key !== target.key ? r :
               {...r,works:r.works.map(item => item.key===w.key ? {...item,evidence:value} : item)})}/> :
             <p className="empty">{Object.keys(report.pages).length?'已查询的来源未返回施引论文。':'尚未成功取得引文数据，请重试或更换来源。'}</p>}
@@ -235,9 +238,11 @@ function App() {
         }
       }}><input required name="project" placeholder="项目名称" maxLength={80}/><button className="primary">创建项目</button></form>}
       {modal==='使用帮助' && <>
+        <p>扫描件可通过精读页右侧“文字”使用 Windows 本机 OCR，识别后可搜索和提问。原 PDF 保持不变。</p>
         <p>在我的文献导入 PDF，勾选两篇以上可创建对比矩阵。精读时可以选择段落、高亮、记笔记或向模型提问。AI 助手默认使用本机原文检索。</p>
         <p>输入题名、关键词或 DOI，也可以从本地 PDF 提取候选项。核对题名、年份和作者后，点击“查看谁引用了它”。</p>
         <p>每个来源每批最多 50 篇。“下一批”继续获取，“刷新”重新查第一批并保留历史记录。列表底部的页码只翻阅已获取的论文。</p>
+        <p>未找到开放全文时，可在施引论文列表选择“补充施引 PDF”，从本机或文献库选择已列出的施引论文。初筛只提供措辞线索，人工复核与模型判读单独统计。</p>
         <p>“查找引文”按批次获取开放全文，每条原文可查看前后最多各三句、进行人工复核或选择模型判读。合并引用不一定能明确归因。导出 HTML 会包含已定位原文、上下文及复核记录，分享前请检查内容。撤稿标记来自 OpenAlex 或 Crossref 的更新记录，缺少标记时仍需自行核对。</p>
       </>}
       {modal==='数据源设置' && <form onSubmit={e => {e.preventDefault();setEmail(String(new FormData(e.currentTarget).get('email') || '').trim());show('')}}>
@@ -246,7 +251,8 @@ function App() {
         <p>保存后，打开含 DOI 的引文报告会将邮箱与目标 DOI 发给 Unpaywall 核对开放获取状态。邮箱仅在当前页面有效。</p>
         <button className="primary">保存</button>
       </form>}
-      {modal==='退出服务' && <><p>已获取的引文记录会保留在这台电脑上。</p>
+      {modal==='退出服务' && <>{lib.drafts.current.size>0 && <p role="alert" className="alert">还有 {lib.drafts.current.size} 篇文献的笔记未保存，退出会丢失这些草稿。</p>}
+        <p>已获取的引文记录会保留在这台电脑上。</p>
         <button className="primary" onClick={() => {show('');void post('quit').then(() => close(true)).catch(e => setError(e.message))}}>确认退出</button></>}
     </dialog>
   </div>

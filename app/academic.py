@@ -63,7 +63,7 @@ def matrix(papers):
                         boundary=text.find(' ',start,hits[0].start())
                         if boundary>=0:
                             start=boundary+1
-                    best[name]=(score,dict(text=text[start:start+245],page=page))
+                    best[name]=(score,dict(text=text[start:start+245],page=page,ocr=str(page) in doc.get('ocr',{})))
         columns.append(dict(id=doc['id'],cells={k:v[1] for k,v in best.items()}))
     return dict(fields=list(FIELDS),columns=columns)
 
@@ -91,7 +91,7 @@ def retrieve(papers, query, page=0, selection=''):
                     rows.append((score,p,text))
         rows.sort(key=lambda r:-r[0])
         for rank,(_,p,text) in enumerate(rows[:max(1,8//len(papers))]):
-            all_hits.append((rank,dict(id=doc['id'],title=doc['title'],page=p,text=text)))
+            all_hits.append((rank,dict(id=doc['id'],title=doc['title'],page=p,text=text,ocr=str(p) in doc.get('ocr',{}))))
     return [x[1] for x in sorted(all_hits,key=lambda x:x[0])][:12]
 
 
@@ -156,7 +156,7 @@ def routes(library):
                     sheet.write_string(j,i,doc[key],head if j==0 else text)
                 for j,name in enumerate(FIELDS,4):
                     cell=col['cells'].get(name)
-                    value=f"第 {cell['page']} 页\n{cell['text']}" if cell else '未识别到证据'
+                    value=f"第 {cell['page']} 页{' · OCR' if cell.get('ocr') else ''}\n{cell['text']}" if cell else '未识别到证据'
                     sheet.write_string(j,i,value,text)
                 sheet.write_string(4+len(FIELDS),i,doc['note'],text)
         return Response(out.getvalue(),media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

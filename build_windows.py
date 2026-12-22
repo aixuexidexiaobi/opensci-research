@@ -27,7 +27,10 @@ def collect_licenses():
     notices.mkdir()
     for lib in ('annotated-doc annotated-types anyio bottle cffi click clr_loader colorama defusedxml '
                 'fastapi fonttools h11 idna opentelemetry-api packaging setuptools pycparser pydantic pydantic_core pypdf pythonnet pywebview '
-                'starlette typing_extensions typing-inspection uvicorn xlsxwriter').split():
+                'starlette typing_extensions typing-inspection uvicorn xlsxwriter winrt-runtime '
+                'winrt-Windows.Media.Ocr winrt-Windows.Data.Pdf winrt-Windows.Foundation '
+                'winrt-Windows.Foundation.Collections winrt-Windows.Graphics.Imaging '
+                'winrt-Windows.Globalization winrt-Windows.Storage.Streams').split():
         dep = metadata.distribution(lib)
         files = [p for p in dep.files if '.dist-info/' in str(p) and
                  p.name.lower().startswith(('license','notice','copying')) and '_vendor' not in str(p)]
@@ -58,7 +61,7 @@ def build():
     for module in ('webview.platforms.winforms', 'webview.platforms.edgechromium', 'clr',
                    'pythonnet', 'win32cred', 'pydantic'):
         args += ['--hidden-import', module]
-    for module in ('pythonnet', 'clr_loader'):
+    for module in ('pythonnet', 'clr_loader', 'winrt'):
         args += ['--collect-all', module]
     for module in ('PySide6', 'PyQt5', 'PyQt6', 'pymupdf', 'fitz', 'pytest', 'tkinter'):
         args += ['--exclude-module', module]

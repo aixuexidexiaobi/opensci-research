@@ -4,7 +4,7 @@ import { post } from './api'
 import type { Doc, GoRead, LibraryState } from './Library'
 import { Swarm } from './Papers'
 
-type Answer = {question:string,provider:string,created:number,answer:string,sources:{id:string,title:string,page:number,text:string}[]}
+type Answer = {question:string,provider:string,created:number,answer:string,sources:{id:string,title:string,page:number,text:string,ocr?:boolean}[]}
 
 export function Ask({lib,read,doc,page,selection='',newChat}:{lib:LibraryState,read:GoRead,doc?:Doc,page?:number,selection?:string,newChat?:()=>void}) {
   const [q,write]=useState('')
@@ -36,7 +36,7 @@ export function Ask({lib,read,doc,page,selection='',newChat}:{lib:LibraryState,r
       <div className="row"><h3>{answer.question}</h3>{!doc && <button onClick={()=>{setAnswer(undefined);newChat?.()}}>新问题</button>}</div>
       <p>{answer.answer}</p>
       <div className="row"><b>原文依据 · {answer.sources.length}</b><small>{answer.provider==='local'?'本地原文检索':answer.provider+' · 模型回答'}</small></div>
-      {answer.sources.map((s,i)=><details key={i} open={i===0}><summary>[{i+1}] {s.title} · 第 {s.page} 页</summary><blockquote>{s.text}</blockquote>
+      {answer.sources.map((s,i)=><details key={i} open={i===0}><summary>[{i+1}] {s.title} · 第 {s.page} 页{s.ocr?' · OCR':''}</summary><blockquote>{s.text}</blockquote>
         <button onClick={()=>read(s.id,s.page)}>定位原文 ↗</button></details>)}
     </div>}
     {selection && <blockquote>{selection.slice(0,300)}</blockquote>}
