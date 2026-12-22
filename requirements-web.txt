@@ -1,0 +1,4 @@
+PyMuPDF>=1.24,<2
+fastapi==0.168.4
+uvicorn==0.58.0
+pywebview==6.2.1

@@ -32,3 +32,8 @@ settings.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local web
+node_modules/
+output/playwright/
+.playwright-cli/
