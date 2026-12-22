@@ -11,13 +11,16 @@ from urllib.request import Request, urlopen
 from .references import DOI_RE
 
 OA = 'OpenAlex'
+OA_FREE = 'OpenAlex OA'
+EPMC = 'Europe PMC'
+EPMC_SEARCH = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search'
 CR = 'Crossref'
 SS = 'Semantic Scholar'
 OPEN = 'https://api.openalex.org/works'
 CROSS = 'https://api.crossref.org/works'
 SEMANTIC = 'https://api.semanticscholar.org/graph/v1/paper'
-FIELDS = 'id,doi,title,publication_year,authorships,primary_location,cited_by_count,open_access,is_retracted,type'
-SS_FIELDS = 'title,year,authors,externalIds,venue,isOpenAccess,citationCount'
+FIELDS = 'id,doi,title,publication_year,authorships,primary_location,cited_by_count,open_access,is_retracted,type,ids,best_oa_location'
+SS_FIELDS = 'title,year,authors,externalIds,venue,isOpenAccess,citationCount,openAccessPdf'
 PAGE_SIZE = 50
 
 
@@ -26,7 +29,7 @@ class LookupFailure(Exception):
 
 
 def get_json(source, url, **params):
-    headers = {'User-Agent': 'OpenSciResearch/0.4.0', 'Accept': 'application/json'}
+    headers = {'User-Agent': 'OpenSciResearch/0.6.0', 'Accept': 'application/json'}
     if source == OA and os.getenv('OPENALEX_API_KEY'):
         params['api_key'] = os.environ['OPENALEX_API_KEY']
     if source == SS and os.getenv('S2_API_KEY'):
@@ -79,6 +82,8 @@ def openalex(w):
     return paper(w.get('title'), w.get('doi'), w.get('publication_year'), venue,
                  [a.get('display_name') for a in authors], w.get('cited_by_count'), OA,
                  oa_id=w['id'].split('/')[-1], author_ids=ids, kind=w.get('type'),
+                 pmcid=((w.get('ids') or {}).get('pmcid') or '').rstrip('/').split('/')[-1],
+                 pdf=(w.get('best_oa_location') or {}).get('pdf_url') if (w.get('open_access') or {}).get('is_oa') else None,
                  free=(w.get('open_access') or {}).get('is_oa'), retracted=w.get('is_retracted'))
 
 
@@ -99,6 +104,7 @@ def semantic(w):
     return paper(w.get('title'), (w.get('externalIds') or {}).get('DOI'), w.get('year'),
                  w.get('venue'), [a.get('name') for a in authors], w.get('citationCount'), SS,
                  ss_id=w.get('paperId'), free=w.get('isOpenAccess'),
+                 pdf=(w.get('openAccessPdf') or {}).get('url') if w.get('isOpenAccess') else None,
                  author_ids=['s2:' + str(a['authorId']) for a in authors if a.get('authorId')])
 
 
@@ -117,7 +123,7 @@ def unique(works):
     """Prefer stable IDs. Only bridge missing DOIs with a conservative bibliographic match."""
     found, by_id, by_text = [], {}, {}
     for w in works:
-        keys = [(k, w[k]) for k in ('doi', 'oa_id', 'ss_id') if w.get(k)]
+        keys = [(k, w[k]) for k in ('doi', 'oa_id', 'ss_id', 'pmcid') if w.get(k)]
         if not keys:
             continue
         prior = next((by_id[k] for k in keys if k in by_id), None)
@@ -170,16 +176,47 @@ def search(query):
     return unique(works), warnings
 
 
+def europe_citations(target, page):
+    doi = target['doi']
+    if not doi or not re.fullmatch(r'10\.\d{4,9}/[-._;()/:a-z0-9]+', doi):
+        raise LookupFailure('Europe PMC 需要有效的 DOI。')
+    if not target.get('pmid'):
+        results = get_json(EPMC, EPMC_SEARCH, query=f'DOI:"{doi}"', format='json')['resultList']['result']
+        target['pmid'] = next((r.get('pmid') for r in results if parse_doi(r.get('doi')) == doi and r.get('pmid')), None)
+    if not target['pmid']:
+        raise LookupFailure('此 DOI 暂未匹配到 PubMed 编号，可尝试 OpenAlex 开放获取。')
+    cursor = '*' if page == 1 else target.get('cursor')
+    data = get_json(EPMC, EPMC_SEARCH, query=f'CITES:{target["pmid"]}_MED AND OPEN_ACCESS:Y AND IN_EPMC:Y',
+                    format='json', pageSize=PAGE_SIZE, cursorMark=cursor)
+    target['cursor'] = data.get('nextCursorMark')
+    rows = []
+    for w in data['resultList']['result']:
+        pmcid = w.get('pmcid')
+        if not pmcid:
+            continue
+        year = w.get('pubYear') or ''
+        rows.append(paper(w.get('title'), w.get('doi'), int(year) if year.isdigit() else None,
+                          w.get('journalTitle'), (w.get('authorString') or '').rstrip('.').split(', '),
+                          w.get('citedByCount'), EPMC, pmcid=pmcid, free=True))
+    total = data['hitCount']
+    return rows, total, bool(target['cursor']) and page * PAGE_SIZE < total
+
+
 def citing(target, source, page):
     """Fetch incoming edges only. Never use referenced_works or Crossref reference lists."""
     doi = quote(target['doi'], safe='/()')
-    if source == OA:
+    if source == EPMC:
+        return europe_citations(target, page)
+    if source in (OA, OA_FREE):
         if not target.get('oa_id'):
             if not doi:
                 raise LookupFailure('缺少 OpenAlex 标识与 DOI，无法使用此来源。')
             combine(target, openalex(get_json(OA, f'{OPEN}/https://doi.org/{doi}', select=FIELDS)))
-        data = get_json(OA, OPEN, filter='cites:' + target['oa_id'], select=FIELDS,
-                        per_page=PAGE_SIZE, page=page, sort='publication_date:desc')
+        scope = 'cites:' + target['oa_id']
+        if source == OA_FREE:
+            scope += ',open_access.is_oa:true'
+        data = get_json(OA, OPEN, filter=scope, select=FIELDS, per_page=PAGE_SIZE, page=page,
+                        sort='cited_by_count:desc' if source == OA_FREE else 'publication_date:desc')
         total = data['meta']['count']
         return [openalex(w) for w in data['results']], total, page * PAGE_SIZE < total
     if not target.get('ss_id') and not doi:

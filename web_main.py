@@ -1,4 +1,4 @@
-"""Run the 0.4 local web edition without changing the 0.3 desktop entry point."""
+"""Run the local web edition without changing the 0.3 desktop entry point."""
 import argparse
 import socket
 import threading
@@ -40,6 +40,7 @@ def main():
                 finished.wait()
             else:
                 import webview
+                webview.settings['ALLOW_DOWNLOADS'] = True
                 window = webview.create_window('OpenSci Research', url, width=1360, height=880,
                                                min_size=(900, 620))
                 def close_on_request():

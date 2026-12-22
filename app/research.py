@@ -18,7 +18,7 @@ def encode(value):
 
 
 def work_key(w):
-    kind = next(k for k in ('doi', 'oa_id', 'ss_id') if w.get(k))
+    kind = next(k for k in ('doi', 'oa_id', 'ss_id', 'pmcid') if w.get(k))
     return hashlib.sha256(f'{kind}:{w[kind]}'.encode()).hexdigest()[:32]
 
 

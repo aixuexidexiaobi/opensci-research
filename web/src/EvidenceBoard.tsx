@@ -1,0 +1,188 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowUpRight, Check, ChevronDown, FileSearch, Pencil, Sparkles, X } from 'lucide-react'
+import { Meta, Papers, type Work } from './Papers'
+import { post } from './api'
+
+export const labels = {support:'支持', contrast:'质疑', mention:'提及', uncertain:'不确定', pending:'待判定'}
+type Stance = keyof typeof labels
+export const kinds = Object.keys(labels) as Stance[]
+type Review = {stance: Stance, reason: string}
+type Citation = {
+  id: string, section: string, page?: number, paragraph?: number, marker: string,
+  sentence: string, before: string[], after: string[], reference: string, method: string, grouped: boolean,
+  manual?: Review, ai?: Review & {provider: string, model: string, quote: string, purpose: string}
+}
+const states = {matched:'已定位', unmatched:'有全文 · 未定位', unavailable:'无可用全文', failed:'获取或核验失败'}
+export type Evidence = {
+  status: keyof typeof states, url?: string, format?: string, reason?: string, contexts: Citation[]
+}
+type Hit = {work: Work, ctx: Citation}
+export function decision(c: Citation): Stance { return c.manual?.stance || c.ai?.stance || 'pending' }
+
+function ReviewDialog({hit, target, update, dismiss, mode, batch}: {
+  hit: Hit, batch?: Hit[], target: string, update: (w: Work, data: Evidence) => void, dismiss: () => void, mode: string
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const {ctx} = hit
+  const [provider, setProvider] = useState('ollama')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(0)
+  const queue = batch || [hit]
+  const [error, setError] = useState('')
+  const ai = mode === 'ai'
+  useEffect(() => { ref.current?.showModal() }, [])
+  async function save(form: FormData, clear: boolean) {
+    const fields = clear ? {stance:''} : ai ? {
+      provider, model:form.get('model'), secret:form.get('secret') || '', consent:form.has('consent')
+    } : {stance:form.get('stance'), reason:form.get('reason')}
+    setBusy(true)
+    setError('')
+    try {
+      for (let index = done; index < queue.length; index++) {
+        const item = queue[index]
+        const data = await post<Evidence>(ai?'analyze':'review', {key:target,citing:item.work.key,cid:item.ctx.id,...fields})
+        update(item.work, data)
+        setDone(index + 1)
+      }
+      dismiss()
+    } catch (e) { setError((e as Error).message); setBusy(false) }
+  }
+  return <dialog ref={ref} className="judge" onCancel={e => {if (busy) e.preventDefault(); else dismiss()}}>
+    <div className="row"><h3>{ai?'AI 判读':'人工复核'}</h3><button disabled={busy} onClick={dismiss} aria-label="关闭"><X size={19}/></button></div>
+    {batch ? <><p>本批共 {queue.length} 条待判定引文。逐条调用模型，已成功的结果会立即保存在本机。</p>
+      <details><summary>查看本批原文</summary>{queue.map(h=><blockquote key={h.ctx.id}>{h.ctx.sentence}</blockquote>)}</details></> :
+      <blockquote>{ctx.sentence}</blockquote>}
+    <form onSubmit={e => {e.preventDefault();void save(new FormData(e.currentTarget),false)}}>
+      {ai ? <>
+        <label>分析服务<select value={provider} onChange={e => setProvider(e.target.value)}>
+          <option value="ollama">Ollama · 本机</option><option value="deepseek">DeepSeek · 云端</option><option value="openai">OpenAI · 云端</option>
+        </select></label>
+        <label>模型名称<input key={provider} name="model" maxLength={120} defaultValue={provider==='ollama'?'qwen2.5:7b':provider==='deepseek'?'deepseek-chat':'gpt-4.1-mini'}/></label>
+        {provider === 'ollama' ? <p>仅连接本机 11434 端口，请先启动 Ollama 并安装指定模型。</p> :
+          <><label>API Key<input name="secret" key={provider+'-key'} type="password" maxLength={600} autoComplete="off" placeholder="留空使用 Windows 中已保存的对应密钥"/></label>
+            <label className="check"><input type="checkbox" name="consent" required key={'consent'+provider}/>同意发送这 {queue.length} 条引文的论文题名、引用句和前后文给所选云服务，可能产生费用。输入的密钥仅用于本次分析。</label></>}
+      </> : <>
+        <label>引用立场<select name="stance" defaultValue={ctx.manual?.stance || ctx.ai?.stance || 'uncertain'}>
+          {kinds.slice(0,4).map(k => <option key={k} value={k}>{labels[k]}</option>)}
+        </select></label>
+        <label>判断依据<textarea name="reason" rows={3} maxLength={500} defaultValue={ctx.manual?.reason} placeholder="记录支持、质疑或仅作背景引用的依据"/></label>
+        <p>人工复核优先于 AI 结果。撤销后恢复原有模型判断或待判定状态。</p>
+      </>}
+      {error && <p className="alert" role="alert">{error}</p>}
+      <div className="row"><button className="primary" disabled={busy}>{busy?'正在处理 '+(done+1)+' / '+queue.length:ai?batch?'开始批量判读':'分析这一条':'保存复核'}</button>
+        {ctx.manual && !ai && <button type="button" disabled={busy} onClick={() => save(new FormData(),true)}>撤销复核</button>}</div>
+    </form>
+  </dialog>
+}
+
+function Quote({hit, edit}: {hit:Hit, edit:(mode: string) => void}) {
+  const {work, ctx:c} = hit
+  const kind = decision(c)
+  const index = c.marker ? c.sentence.indexOf(c.marker) : -1
+  const url = work.evidence?.url
+  return <article className="quote">
+    <div className="verdict"><b className={'pill '+kind}>{kind==='support' && <Check size={15}/>}{labels[kind]}</b>
+      <small>{c.manual?'人工复核':c.ai?'AI 结果':'未分析'}</small></div>
+    <section><h3>{work.title}</h3><Meta work={work}/>
+      <div className="links"><span>{c.section} · {c.page?'PDF 第 '+c.page+' 页':'正文第 '+c.paragraph+' 段'}</span>
+        <small>{c.method}</small>{c.grouped && <b className="tag caution">合并引用 · 需核实归属</b>}
+        {url && <a target="_blank" rel="noreferrer" href={url+(c.page?'#page='+c.page:'')}>查看原文<ArrowUpRight size={16}/></a>}
+      </div>
+      <blockquote>{index < 0 ? c.sentence : <>{c.sentence.slice(0,index)}<mark>{c.marker}</mark>{c.sentence.slice(index+c.marker.length)}</>}</blockquote>
+      <details><summary><ChevronDown size={16}/>上下文与匹配依据</summary>
+        <p>{c.before.join(' ')} <strong>{c.sentence}</strong> {c.after.join(' ')}</p>
+        <small>文末匹配条目</small><p>{c.reference}</p>
+      </details>
+      {c.manual?.reason && <div className="verbatim"><b>复核依据</b>　{c.manual.reason}</div>}
+      {c.ai && <div className="verbatim">
+        <b>{c.ai.model} · {labels[c.ai.stance]} · {c.ai.purpose}</b><p>{c.ai.reason}</p><small>原文证据　{c.ai.quote}</small>
+      </div>}
+      <div className="links"><button onClick={() => edit('review')}><Pencil size={15}/>人工复核</button>
+        <button onClick={() => edit('ai')}><Sparkles size={15}/>AI 判读</button></div>
+    </section>
+  </article>
+}
+
+export function EvidenceBoard({works,target,busy,replace}:{
+  works: Work[], target:string, busy:boolean, replace:(w:Work, value:Evidence)=>void
+}) {
+  const [tab, setTab] = useState(works.some(w=>w.evidence?.contexts.length)?'quotes':'works')
+  const [filter, setFilter] = useState('')
+  const [status, setStatus] = useState('')
+  const [progress, setProgress] = useState('')
+  const [error, setError] = useState('')
+  const [editing, setEditing] = useState<{hit:Hit, mode:string, batch?: Hit[]}>()
+  const [take, setTake] = useState(10)
+  const cancel = useRef(false)
+  useEffect(() => () => {cancel.current=true}, [])
+  const checked = works.filter(w => w.evidence)
+  const full = checked.filter(w => w.evidence?.format)
+  const matched = full.filter(w => w.evidence?.contexts.length)
+  const hits = matched.flatMap(work => work.evidence!.contexts.map(ctx => ({ctx, work})))
+  const shown = hits.filter(h => !filter || decision(h.ctx)===filter)
+  const pending = hits.filter(h=>decision(h.ctx)==='pending').slice(0,5)
+  const eligible = works.filter(w => !w.evidence).sort((a,b) => rank(b)-rank(a))
+  function rank(w: Work) {return w.pmcid ? 3 : w.has_pdf ? 2 : w.free ? 1 : 0}
+  async function extract(list:Work[]) {
+    cancel.current = false
+    setError('')
+    let count = 0
+    for (const work of list) {
+      if (cancel.current) break
+      setProgress('正在查找全文 '+(++count)+' / '+list.length)
+      try {
+        const value = await post<Evidence>('extract',{key:target,citing:work.key,retry:!!work.evidence})
+        if (value.contexts.length && !cancel.current) {setTab('quotes');setFilter('')}
+        replace(work,value)
+      } catch (e) {setError((e as Error).message); break}
+    }
+    setProgress('')
+  }
+  const inactive = busy || !!progress
+  function action(w: Work) {
+    const ev=w.evidence
+    return <div className="extract">
+      {ev && <small>{states[ev.status]} {ev.reason} {ev.contexts.length ? ev.contexts.length+' 条' : ''}</small>}
+      {ev?.url && <a href={ev.url} target="_blank" rel="noreferrer">全文<ArrowUpRight size={15}/></a>}
+      {!ev?.contexts.length && <button disabled={inactive} onClick={() => extract([w])}><FileSearch size={15}/>{ev?'重新查找':'查找引文'}</button>}
+    </div>
+  }
+  return <>
+    <div className="row scan">
+      <div><b>已检查 {checked.length} / {works.length} 篇</b>　已读全文 {full.length} 篇　已定位 {matched.length} 篇
+        <small>获取公开全文并在本机提取原文。无法定位的论文不计入立场统计。</small>
+      </div>
+      {progress ? <button className="outline" onClick={() => {cancel.current=true;setProgress('完成当前项后停止')}}>{progress} · 停止</button> :
+        <button className="primary" disabled={inactive || !eligible.length} onClick={() => extract(eligible.slice(0,5))}>
+          <FileSearch size={17}/>{eligible.length?'查找引文 · '+Math.min(5,eligible.length)+' 篇':'已全部检查'}</button>}
+    </div>
+    {error && <p className="alert" role="alert">{error}</p>}
+    <div className="tabs">
+      <button className={tab==='quotes'?'chosen':''} onClick={() => setTab('quotes')}>引文原文 {hits.length}</button>
+      <button className={tab==='works'?'chosen':''} onClick={() => setTab('works')}>施引论文 {works.length}</button>
+      {tab==='quotes' && !!pending.length && <button className="batch" disabled={inactive}
+        onClick={()=>setEditing({hit:pending[0],batch:pending,mode:'ai'})}><Sparkles size={16}/>批量判读 · {pending.length} 条</button>}
+    </div>
+    {tab==='quotes' ? <>
+      {hits.length>0 && <svg className="distribution" preserveAspectRatio="none" viewBox="0 0 1000 8" role="img" aria-label="引文立场分布">
+        {kinds.map((k,i)=><rect key={k} className={k} x={1000*hits.filter(h=>kinds.indexOf(decision(h.ctx))<i).length/hits.length}
+          width={1000*hits.filter(h=>decision(h.ctx)===k).length/hits.length} height="8"/>)}
+      </svg>}
+      <div className="row counters">
+        <button className={!filter?'current':''} onClick={() => {setFilter('');setTake(10)}}>全部 {hits.length}</button>
+        {kinds.map(k=><button key={k} className={'pill '+k+(filter===k?' current':'')} onClick={() => {setFilter(k);setTake(10)}}>
+          {labels[k]} {hits.filter(h=>decision(h.ctx)===k).length}</button>)}
+      </div>
+      {shown.slice(0,take).map(h=><Quote key={h.ctx.id} hit={h} edit={mode=>setEditing({hit:h,mode})}/>)}
+      {shown.length>take && <button className="outline more" onClick={() => setTake(take+10)}>显示更多引文</button>}
+      {!shown.length && <p className="empty">{hits.length?'该分类下暂无引文。':'点击“查找引文”从公开全文定位原文，或在施引论文中选择单篇。'}</p>}
+    </> : <>
+      <div className="coverage"><select aria-label="全文检查状态" value={status} onChange={e=>setStatus(e.target.value)}>
+        <option value="">全部检查状态</option><option value="new">待检查 {eligible.length}</option>
+        {Object.entries(states).map(([key,label])=><option value={key} key={key}>{label} {checked.filter(w=>w.evidence?.status===key).length}</option>)}
+      </select></div>
+      <Papers key={status} works={works.filter(w=>!status || (w.evidence?.status || 'new')===status)} action={action}/>
+    </>}
+    {editing && <ReviewDialog {...editing} target={target} update={replace} dismiss={()=>setEditing(undefined)}/>}
+  </>
+}

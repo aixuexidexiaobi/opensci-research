@@ -1,8 +1,11 @@
 import { useState, memo } from 'react'
 import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, LockOpen, Search } from 'lucide-react'
 
-export type Source = 'OpenAlex' | 'Semantic Scholar'
+import type { ReactNode } from 'react'
+import type { Evidence } from './EvidenceBoard'
+export type Source = 'OpenAlex' | 'Semantic Scholar' | 'OpenAlex OA' | 'Europe PMC'
 export type Work = {
+  pmcid?: string, has_pdf?: boolean, evidence?: Evidence,
   key?: string, title: string, authors: string[], doi: string, oa_id?: string, ss_id?: string,
   count?: number, year?: number, venue: string, free?: boolean, sources: string[],
   shared?: string, retracted?: boolean, notices?: string[], unpaywall?: boolean
@@ -26,7 +29,7 @@ export function Original({w}: {w: Work}) {
   return href ? <a href={href} target="_blank" rel="noreferrer">{w.doi || '来源页面'}<ArrowUpRight size={15}/></a> : null
 }
 
-export function Papers({works, select}: {works: Work[], select?: (k: string) => void}) {
+export function Papers({works, select, action}: {works: Work[], select?: (k: string) => void, action?: (w: Work) => ReactNode}) {
   const [page, setPage] = useState(0)
   const [year, setYear] = useState('')
   const [author, setAuthor] = useState('')
@@ -65,7 +68,7 @@ export function Papers({works, select}: {works: Work[], select?: (k: string) => 
         </select>
       </div>
       {filtered.slice(here * 10, here * 10 + 10).map(w =>
-        <article key={w.doi || w.oa_id || w.ss_id}>
+        <article key={w.key || w.doi || w.oa_id || w.ss_id}>
           <h3>{w.title}</h3>
           <Meta work={w}/>
           <div className="links"><Original w={w}/>
@@ -73,6 +76,7 @@ export function Papers({works, select}: {works: Work[], select?: (k: string) => 
             <small>{w.sources.join(' · ')}</small>
             {select && <button onClick={() => select(w.key!)}>查看谁引用了它 <ArrowRight size={16}/></button>}
           </div>
+          {action?.(w)}
         </article>)}
       {!filtered.length && <p className="empty">没有符合条件的论文。<button onClick={reset}>重置筛选</button></p>}
       {pages > 1 && <div className="pager">

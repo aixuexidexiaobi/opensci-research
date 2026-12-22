@@ -66,8 +66,8 @@ def save_config(data):
     CONFIG_PATH.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
-def ask(prompt, system='你是一名严谨的科研文献分析助手。不得编造论文、DOI、引用或页码。证据不足时明确说明。'):
-    cfg = load_config()
+def ask(prompt, system='你是一名严谨的科研文献分析助手。不得编造论文、DOI、引用或页码。证据不足时明确说明。', *, config=None):
+    cfg = load_config() if config is None else config
     provider = cfg['provider']
     if provider == 'ollama':
         payload = {'model': cfg['ollama_model'], 'stream': False,

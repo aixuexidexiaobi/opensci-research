@@ -4,25 +4,17 @@ import { ArrowLeft, ArrowRight, CircleHelp, FileText, History, Menu, Network, Pa
 import { Meta, Original, Papers, Swarm, type Source, type Work } from './Papers'
 import book from '../book.svg'
 import './style.css'
+import { post } from './api'
+import { EvidenceBoard } from './EvidenceBoard'
+import './evidence.css'
+import { exportReport } from './exportReport'
 
 type Result = {works: Work[], updated: number, cached: boolean, warnings: string[]}
 type Page = {total: number | null, more: boolean, page: number, updated: number}
 type Report = Result & {target: Work, pages: Partial<Record<Source, Page>>, added: number}
 type Recent = {title: string, key: string, size: number, updated: number}
-const sources: Source[] = ['OpenAlex', 'Semantic Scholar']
+const sources: Source[] = ['OpenAlex', 'Semantic Scholar', 'OpenAlex OA', 'Europe PMC']
 const date = (n: number) => new Date(n*1000).toLocaleString('zh-CN', {hour12:false})
-
-async function post<T>(path: string, data: object = {}): Promise<T> {
-  const response = await fetch('/api/' + path, {
-    method: 'POST', headers: {'X-OpenSci': 'web', 'Content-Type': data instanceof File ? 'application/pdf' : 'application/json'},
-    body: data instanceof File ? data : JSON.stringify(data),
-  }).catch(() => {throw Error('未连接到本地服务，请重新启动 OpenSci Research。')})
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    throw Error(typeof error.detail === 'string' ? error.detail : '请求未完成，请检查输入后重试。')
-  }
-  return response.json()
-}
 
 function App() {
   const [collapsed, collapse] = useState(false)
@@ -123,7 +115,7 @@ function App() {
       </div>}
       <div className="foot">
         <button onClick={() => show('数据源设置')}><Settings size={19}/>设置</button>
-        <small>v0.4.0</small>
+        <small>v0.6.0</small>
       </div>
     </aside>
     <main>
@@ -170,7 +162,10 @@ function App() {
             {history.length ? recent(home ? history.slice(0,3) : history) : <p className="empty">先选定一篇目标论文，再查看引用它的后续研究。<button onClick={fresh}>去检索</button></p>}
           </section>}
         {view==='report' && report && target && <>
-          <button className="back" onClick={() => navigate('search')}><ArrowLeft size={16}/>返回检索</button>
+          <div className="row back"><button onClick={() => navigate('search')}><ArrowLeft size={16}/>返回检索</button>
+            {report.works.some(w=>w.evidence?.contexts.length) &&
+              <button className="outline report-file" onClick={() => exportReport(target, report.works)}>导出报告 · HTML</button>}
+          </div>
           <h2>{target.title}</h2><Meta work={target}/>
           <div className="links"><Original w={target}/><small>{target.sources.join(' · ')}</small>
             {target.notices?.filter(Boolean).map(d => <a key={d} href={'https://doi.org/'+d} target="_blank" rel="noreferrer">查看撤稿通知</a>)}
@@ -181,7 +176,7 @@ function App() {
               <small>{report.cached?'本地记录':report.updated?'本次新增 '+report.added+' 篇':'尚未获取'}</small></div>
             <section>{sources.map(s => {
               const p = report.pages[s]
-              return <div className="provider" key={s}><div title={p ? '最后查询于 ' + date(p.updated) : undefined}><b>{s}</b>
+              return <div className="provider" key={s}><div title={p ? '最后查询于 ' + date(p.updated) : undefined}><b>{s==='OpenAlex OA'?'OpenAlex · 开放获取':s}</b>
                 <small>{p ? '已查 '+p.page+' 批'+(p.total!=null?' · 来源共 '+p.total.toLocaleString()+' 篇':'') : '尚未获取'}</small></div>
                 <button disabled={!!busy} onClick={() => open(target.key!, 'refresh', s)}>
                   {p ? <RefreshCw size={15}/> : <Plus size={16}/>}{p?'刷新':'查询'}</button>
@@ -189,7 +184,9 @@ function App() {
               </div>})}</section>
           </div>
           <p className="note">{report.updated && '更新于 '+date(report.updated)+' · '}已按论文去重。年份以来源记录为准，引用关系不代表支持或质疑。</p>
-          {report.works.length ? <Papers key={target.key} works={report.works}/> :
+          {report.works.length ? <EvidenceBoard key={target.key} works={report.works} target={target.key!} busy={!!busy}
+            replace={(w,value) => setReport(r => !r || r.target.key !== target.key ? r :
+              {...r,works:r.works.map(item => item.key===w.key ? {...item,evidence:value} : item)})}/> :
             <p className="empty">{Object.keys(report.pages).length?'已查询的来源未返回施引论文。':'尚未成功取得引文数据，请重试或更换来源。'}</p>}
         </>}
       </div>
@@ -199,10 +196,10 @@ function App() {
       {modal==='使用帮助' && <>
         <p>输入题名、关键词或 DOI，也可以从本地 PDF 提取候选项。核对题名、年份和作者后，点击“查看谁引用了它”。</p>
         <p>每个来源每批最多 50 篇。“下一批”继续获取，“刷新”重新查第一批并保留历史记录。列表底部的页码只翻阅已获取的论文。</p>
-        <p>本版本查询后续论文，尚未分析引用原文或立场。撤稿标记来自 OpenAlex 或 Crossref 的更新记录，缺少标记时仍需自行核对。</p>
+        <p>“查找引文”按批次获取开放全文，每条原文可查看前后最多各三句、进行人工复核或选择模型判读。合并引用不一定能明确归因。导出 HTML 会包含已定位原文、上下文及复核记录，分享前请检查内容。撤稿标记来自 OpenAlex 或 Crossref 的更新记录，缺少标记时仍需自行核对。</p>
       </>}
       {modal==='数据源设置' && <form onSubmit={e => {e.preventDefault();setEmail(String(new FormData(e.currentTarget).get('email') || '').trim());show('')}}>
-        <p>题名和 DOI 检索使用 OpenAlex 与 Crossref。可在引文分析中补查 Semantic Scholar。</p>
+        <p>题名和 DOI 检索使用 OpenAlex 与 Crossref。引文分析还可查询 Semantic Scholar、按被引量排序的 OpenAlex 开放获取子集及 Europe PMC 开放全文。</p>
         <label>Unpaywall 联系邮箱（可选）<input type="email" name="email" maxLength={254} placeholder="留空即关闭" defaultValue={email}/></label>
         <p>保存后，打开含 DOI 的引文报告会将邮箱与目标 DOI 发给 Unpaywall 核对开放获取状态。邮箱仅在当前页面有效。</p>
         <button className="primary">保存</button>
