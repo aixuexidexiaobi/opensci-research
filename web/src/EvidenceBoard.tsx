@@ -103,8 +103,8 @@ function Quote({hit, edit}: {hit:Hit, edit:(mode: string) => void}) {
   </article>
 }
 
-export function EvidenceBoard({works,target,busy,replace}:{
-  works: Work[], target:string, busy:boolean, replace:(w:Work, value:Evidence)=>void
+export function EvidenceBoard({works,target,busy,replace,collect}:{
+  works: Work[], target:string, busy:boolean, collect:(w:Work)=>void, replace:(w:Work, value:Evidence)=>void
 }) {
   const [tab, setTab] = useState(works.some(w=>w.evidence?.contexts.length)?'quotes':'works')
   const [filter, setFilter] = useState('')
@@ -141,7 +141,7 @@ export function EvidenceBoard({works,target,busy,replace}:{
   const inactive = busy || !!progress
   function action(w: Work) {
     const ev=w.evidence
-    return <div className="extract">
+    return <div className="extract"><button onClick={()=>collect(w)}>加入文献库</button>
       {ev && <small>{states[ev.status]} {ev.reason} {ev.contexts.length ? ev.contexts.length+' 条' : ''}</small>}
       {ev?.url && <a href={ev.url} target="_blank" rel="noreferrer">全文<ArrowUpRight size={15}/></a>}
       {!ev?.contexts.length && <button disabled={inactive} onClick={() => extract([w])}><FileSearch size={15}/>{ev?'重新查找':'查找引文'}</button>}
@@ -164,6 +164,7 @@ export function EvidenceBoard({works,target,busy,replace}:{
         onClick={()=>setEditing({hit:pending[0],batch:pending,mode:'ai'})}><Sparkles size={16}/>批量判读 · {pending.length} 条</button>}
     </div>
     {tab==='quotes' ? <>
+      {!!hits.length && <p className="assessment"><b>综合评价</b>　{summary(hits.map(h=>h.ctx),matched.length,works.length)}</p>}
       {hits.length>0 && <svg className="distribution" preserveAspectRatio="none" viewBox="0 0 1000 8" role="img" aria-label="引文立场分布">
         {kinds.map((k,i)=><rect key={k} className={k} x={1000*hits.filter(h=>kinds.indexOf(decision(h.ctx))<i).length/hits.length}
           width={1000*hits.filter(h=>decision(h.ctx)===k).length/hits.length} height="8"/>)}
@@ -185,4 +186,11 @@ export function EvidenceBoard({works,target,busy,replace}:{
     </>}
     {editing && <ReviewDialog {...editing} target={target} update={replace} dismiss={()=>setEditing(undefined)}/>}
   </>
+}
+
+function summary(cs:Citation[],covered:number,total:number) {
+  const count=(k:Stance)=>cs.filter(c=>decision(c)===k).length
+  const support=count('support'),contrast=count('contrast')
+  const detail=support&&contrast?'支持与质疑证据并存，请对比研究条件。':support?'已发现支持证据，仍需核对适用条件。':contrast?'已发现质疑证据，建议优先核查方法与复现条件。':'目前没有已判定的支持或质疑证据。'
+  return '已定位 '+covered+' / '+total+' 篇，'+cs.length+' 条中人工复核 '+cs.filter(c=>c.manual).length+' 条。'+detail+'未判定或未获取的文献不代表研究共识。'
 }

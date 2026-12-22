@@ -1,16 +1,20 @@
-﻿#define MyAppName "OpenSci Research"
-#define MyAppVersion "0.3.2"
+#define MyAppName "OpenSci Research Web"
+#define MyAppVersion "1.0.0"
 #define MyAppPublisher "OpenSci Research Contributors"
 #define MyAppExeName "OpenSciResearch.exe"
 
+#ifndef BuildRoot
+  #error Run build_exe.bat to select a fresh build directory
+#endif
+
 [Setup]
-AppId={{8C3C67EA-7B37-4EAF-9B87-6C2C7E3B8F21}
+AppId={{A0EC24A2-519F-421D-831C-0F25DEA58998}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\OpenSci Research
+DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
-OutputDir=installer_output
+OutputDir={#PackageDir}
 OutputBaseFilename=OpenSciResearch_Setup_{#MyAppVersion}_x64
 Compression=lzma2
 SolidCompression=yes
@@ -25,7 +29,7 @@ DisableProgramGroupPage=yes
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加选项："
 
 [Files]
-Source: "dist\OpenSciResearch\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "{#BuildRoot}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

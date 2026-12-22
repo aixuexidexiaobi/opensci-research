@@ -2,7 +2,7 @@
 import re
 import unicodedata
 
-import pymupdf
+from .pdf_text import read_pdf
 from defusedxml import ElementTree
 
 from .references import DOI_RE, REF_HEAD_RE
@@ -172,23 +172,19 @@ def find_entries(refs, target):
 
 
 def pdf_contexts(raw, target, citing):
-    with pymupdf.open(stream=raw, filetype='pdf') as doc:
-        if doc.needs_pass or len(doc) > 350:
-            raise Unverified('加密文档或超出 350 页处理范围。')
-        pages = []
-        for page in doc:
-            text = page.get_text().replace('\f', ' ')
-            # Remove standalone line numbers from author manuscripts.
-            text = re.sub(r'(?m)^[ \t]*\d{1,4}[ \t]*\n', '', text)
-            pages.append(text)
-        title = (doc.metadata or {}).get('title', '')
+    try:
+        doc = read_pdf(raw)
+    except ValueError as exc:
+        raise Unverified(str(exc)) from exc
+    title = doc['title']
+    pages = [re.sub(r'(?m)^[ \t]*\d{1,4}[ \t]*\n', '', page.replace('\f',' ')) for page in doc['pages']]
     if not any(t.strip() for t in pages):
         raise Unverified('没有可读取的文字，可能是扫描件。')
     first = REF_HEAD_RE.split('\n'.join(pages[:2]), maxsplit=1)[0]
     if not (match_ref(citing, first) or match_ref(citing, title) or
             (len(compact(citing['title'])) >= 15 and compact(citing['title']) in compact(first))):
         raise Unverified('PDF 首页与施引论文的题名或 DOI 未能匹配。')
-    text = '\f'.join(pages)
+    text = '\n\f\n'.join(pages)
     heading = REF_HEAD_RE.search(text)
     if not heading:
         return []

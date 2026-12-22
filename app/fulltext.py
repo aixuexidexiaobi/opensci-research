@@ -42,7 +42,7 @@ class PublicRedirect(HTTPRedirectHandler):
 def download(url):
     if not trusted(url):
         raise Unverified('不支持的全文地址。')
-    req = Request(url, headers={'User-Agent': 'OpenSciResearch/0.6.0'})
+    req = Request(url, headers={'User-Agent': 'OpenSciResearch/1.0.0'})
     started = monotonic()
     data = bytearray()
     with build_opener(PublicRedirect()).open(req, timeout=14) as response:

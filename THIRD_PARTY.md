@@ -1,4 +1,17 @@
-# Windows 构建的第三方组件
+# Windows 网页版第三方组件
+
+OpenSci Research 自有源码采用 [MIT 许可](LICENSE.txt)。第三方组件沿用各自的许可证。
+
+## 1.0.0
+
+安装目录的 `_internal/notices` 存放由构建脚本从实际安装的依赖提取的许可文件。运行库包括 FastAPI、Starlette、Pydantic、Uvicorn、pywebview、pythonnet、pypdf、FontTools、defusedxml 和 XlsxWriter。前端使用 React、React DOM、scheduler、Lucide 和 PDF.js。PDF.js 内附资源的许可还位于 `_internal/web/dist/pdf` 的相应子目录。
+
+- [Python](licenses/Python.txt)、[pywin32](licenses/pywin32.txt)、[PyInstaller 引导程序及例外](licenses/PyInstaller.txt)。
+- WebView2 SDK 1.0.3856.49 随 pywebview 提供，含 [Microsoft 许可](licenses/WebView2-LICENSE.txt) 和 [第三方声明](licenses/WebView2-NOTICE.txt)。使用操作系统已有 WebView2 Runtime。
+- pywebview 依赖 proxy_tools 0.1.0。Proxy extracted from Werkzeug. Copyright (c) 2013 by Armin Ronacher (adapted by Jonathan Tushman 2014). [Werkzeug 许可](licenses/Werkzeug.txt)。[proxy_tools 项目](https://github.com/jtushman/proxy_tools) 的发行元数据标注 MIT。
+- Qt、PySide6 和 PyMuPDF 仅供旧版入口和开发测试使用，已从 1.0 网页版二进制构建排除。
+
+## 旧版 0.3.2 的组件说明
 
 [MIT 许可](LICENSE.txt)适用于 OpenSci Research 自有源码。第三方依赖保留各自的许可证。下列版本对应本次 0.3.2 x64 验证环境。重新构建时请按实际版本复核。
 

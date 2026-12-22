@@ -2,14 +2,14 @@
 import re
 from pathlib import Path
 
-import pymupdf
+from . import academic, library as shelf, reference_check
+from .pdf_text import read_pdf
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Literal
 
-from .references import DOI_RE, REF_HEAD_RE
 from .research import Research, work_key
 from .evidence import Evidence
 from .stance import assess
@@ -54,33 +54,21 @@ class Analysis(Item):
 
 
 def pdf_hint(data):
-    if b'%PDF-' not in data[:1024]:
-        raise HTTPException(400, '文件不是有效的 PDF。')
     try:
-        with pymupdf.open(stream=data, filetype='pdf') as doc:
-            if doc.needs_pass:
-                raise HTTPException(400, 'PDF 已加密，请直接输入题名或 DOI。')
-            title = (doc.metadata.get('title') or '').strip()
-            page = doc[0]
-            text = REF_HEAD_RE.split(page.get_text(), maxsplit=1)[0]
-            if not title and text.strip():
-                blocks = page.get_text('dict', flags=pymupdf.TEXTFLAGS_TEXT)['blocks']
-                lines = [(span['size'], span['text'].strip())
-                         for block in blocks for line in block.get('lines', [])
-                         for span in line['spans'] if span['text'].strip() in text and len(span['text'].strip()) > 5]
-                if lines:
-                    size = max(s for s, _ in lines)
-                    title = ' '.join(t for s, t in lines if s == size and not DOI_RE.search(t))[:240] if size >= 12 else ''
-            candidates = dict.fromkeys(parse_doi(d) for d in DOI_RE.findall(text))
-            return {'title': title[:500], 'dois': [d for d in candidates if d][:5]}
-    except (RuntimeError, ValueError, IndexError, pymupdf.FileDataError, pymupdf.EmptyFileError):
-        raise HTTPException(400, '无法读取首页，请检查 PDF 或直接输入题名或 DOI。') from None
+        doc = read_pdf(data, first_only=True)
+        return {'title': doc['title'], 'dois': doc['dois']}
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 def create_app(db_path, host, stop):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     library = Research(db_path)
     evidence = Evidence(db_path)
+    collection = shelf.Collection(db_path)
+    app.include_router(shelf.routes(collection))
+    app.include_router(academic.routes(collection))
+    app.include_router(reference_check.router)
 
     @app.middleware('http')
     async def local_only(request: Request, call_next):
@@ -90,12 +78,13 @@ def create_app(db_path, host, stop):
             return JSONResponse({'detail': '仅允许本机网页访问。'}, 403)
         if request.method == 'POST':
             size = headers.get('content-length', '')
-            limit = PDF_LIMIT if request.url.path == '/api/pdf' else 8192
+            limit = PDF_LIMIT if request.url.path in ('/api/pdf','/api/library/import','/api/references/parse') else 262144
             if not size.isdigit() or int(size) > limit:
                 return JSONResponse({'detail': '请使用不超过 32 MB 的 PDF 或缩短输入内容。'}, 413)
         response = await call_next(request)
         response.headers['Content-Security-Policy'] = (
-            "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+            "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'; "
+            "base-uri 'none'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'")
         response.headers['Referrer-Policy'] = 'no-referrer'
         response.headers['Cache-Control'] = 'no-store'
         return response

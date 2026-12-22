@@ -1,3 +1,15 @@
+# OpenSci Research 1.0.0 Windows 本地网页版
+
+当前发行使用 `web_main.py`，旧版 `main.py` 继续保留。下方 0.3.2 清单记录旧版要求。1.0 的构建按相同的依赖、安全、窗口及安装卸载检查流程执行，针对新架构做以下调整。
+
+1. 在 Windows 11 x64 准备 Python 3.12、Node.js、Git 和 Inno Setup 6。运行 `build_exe.bat`。脚本调用 `build_windows.py` 在新的时间戳目录执行测试和构建。PySide6 和 PyMuPDF 用于旧入口与开发测试。正式版使用 React、FastAPI、pywebview、PDF.js 与 pypdf。
+2. 测试源码可另行执行 `npm.cmd --prefix web run build` 和 `run_web.bat`。检查原生 WebView2 窗口，检查文献检索、施引全文证据、文献库和 PDF 精读，再验证独立 EXE。窗口关闭后主进程应正常退出。
+3. 主程序位于 `dist/<版本-时间戳>/OpenSciResearch`，安装程序位于 `installer_output/<版本-时间戳>/`。脚本自动将同一批次的文件目录传给 Inno Setup。避免在用户已有安装目录测试。
+4. 在单独目录验证桌面和开始菜单快捷方式、启动、导入、退出、卸载。测试程序使用独立的 LOCALAPPDATA。确认卸载后 `OpenSciResearch/web-v04.sqlite3` 的内容保留。
+5. 按下方安全要求审查提交和包内文件。源码与安装包分开分发，公开发布时注明校验值、模型要求和数据覆盖范围。不要上传测试库、原始样本和本机日志。
+
+---
+
 # 给 Codex Desktop 的 Windows 原生构建任务
 
 请在当前项目目录中直接执行以下任务，不要只给出建议或伪造成功结果。

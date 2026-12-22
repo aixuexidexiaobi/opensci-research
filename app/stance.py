@@ -31,7 +31,7 @@ def validated(text, ctx):
     return result
 
 
-def assess(a, b, ctx, provider, model, key, consent):
+def model_config(provider, model, key, consent):
     if provider != 'ollama' and not consent:
         raise PermissionError('请先确认向所选云服务提交本条引文。')
     cfg = dict(ai_provider.DEFAULTS, provider=provider)
@@ -45,6 +45,12 @@ def assess(a, b, ctx, provider, model, key, consent):
     name = provider + '_model'
     if model.strip():
         cfg[name] = model.strip()
+    return cfg
+
+
+def assess(a, b, ctx, provider, model, key, consent):
+    cfg = model_config(provider, model, key, consent)
+    name = provider + '_model'
     prompt = json.dumps(dict(target=a['title'], citing=b['title'], grouped=ctx['grouped'], marker=ctx['marker'],
                              before=ctx['before'], sentence=ctx['sentence'], after=ctx['after']), ensure_ascii=False)
     if len(prompt) > 18000:

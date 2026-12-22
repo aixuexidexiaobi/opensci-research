@@ -1,9 +1,17 @@
 """Run the local web edition without changing the 0.3 desktop entry point."""
 import argparse
+import os
+import sys
 import socket
 import threading
 import time
 import webbrowser
+
+# The windowed PyInstaller bootloader provides no console streams.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, 'w')
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, 'w')
 
 import uvicorn
 
@@ -40,6 +48,11 @@ def main():
                 finished.wait()
             else:
                 import webview
+                from webview.platforms import winforms
+                if winforms.renderer != 'edgechromium':
+                    webbrowser.open(url)
+                    finished.wait()
+                    return
                 webview.settings['ALLOW_DOWNLOADS'] = True
                 window = webview.create_window('OpenSci Research', url, width=1360, height=880,
                                                min_size=(900, 620))
