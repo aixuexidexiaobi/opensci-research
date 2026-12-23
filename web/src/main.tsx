@@ -9,6 +9,7 @@ import { EvidenceBoard } from './EvidenceBoard'
 import './evidence.css'
 import { Library, useShelf } from './Library'
 import { Ask } from './Assistant'
+import { PdfDrop } from './PdfDrop'
 import { Matrix, Connections, RefCheck } from './Analysis'
 import './workspace.css'
 const Reader=lazy(()=>import('./Reader'))
@@ -114,6 +115,8 @@ function App() {
   const target = report?.target
   const info = view === 'report' ? report : view === 'search' ? result : undefined
   return <div className={collapsed ? 'shell collapsed' : 'shell'}>
+    <PdfDrop project={lib.project} importing={lib.importing}
+      onFiles={files=>void lib.upload(files,'',view==='assistant'||view==='library')}/>
     <aside>
       <div className="brand">
         <img src={book} alt=""/>
@@ -138,7 +141,7 @@ function App() {
       </div>}
       <div className="foot">
         <button onClick={() => show('数据源设置')}><Settings size={19}/>设置</button>
-        <small>v1.1.0</small>
+        <small>v1.1.1</small>
       </div>
     </aside>
     <main>
@@ -148,7 +151,7 @@ function App() {
         <button aria-label="退出服务" onClick={() => show('退出服务')}><Power size={19}/></button>
       </header>
       <div className={'content ' + (home?'home':'')}>
-        {message && <p role="status" className="loading">{message}</p>}
+        {(lib.importing||message) && <p role="status" className="loading">{lib.importing||message}</p>}
         {view==='assistant' && <Ask key={chat} lib={lib} read={read}/>}
         {view==='library' && <Library key={lib.project} lib={lib} read={read} search={search} compare={()=>navigate('matrix')} ask={()=>{setChat(c=>c+1);navigate('assistant')}}/>}
         {view==='reader' && current && <Suspense fallback={<p>打开 PDF…</p>}><Reader key={current.id+':'+opened.page} start={opened.page} doc={current} lib={lib} read={read} backLabel={opened.fromReport?'返回引文分析':'我的文献'} back={()=>navigate(opened.fromReport?'report':'library')}/></Suspense>}
@@ -177,7 +180,7 @@ function App() {
         </>}
         {error && <p role="alert" className="alert">{error}</p>}
         {info?.warnings.map(w => <div className="alert" key={w}>{w}</div>)}
-        {busy && <div className="loading" role="status"><RefreshCw size={17}/>{busy}</div>}
+        {busy && !message && !lib.importing && <div className="loading" role="status"><RefreshCw size={17}/>{busy}</div>}
         {view==='search' && result && <>
           <div className="row section"><span>{result.cached?'本地缓存':'本次检索'} · {date(result.updated)}</span>
             <button onClick={() => search(searched,true)}><RefreshCw size={16}/>重新联网检索</button></div>
@@ -239,7 +242,7 @@ function App() {
       }}><input required name="project" placeholder="项目名称" maxLength={80}/><button className="primary">创建项目</button></form>}
       {modal==='使用帮助' && <>
         <p>扫描件可通过精读页右侧“文字”使用 Windows 本机 OCR，识别后可搜索和提问。原 PDF 保持不变。</p>
-        <p>在我的文献导入 PDF，勾选两篇以上可创建对比矩阵。精读时可以选择段落、高亮、记笔记或向模型提问。AI 助手默认使用本机原文检索。</p>
+        <p>把一个或多个 PDF 拖入主窗口即可导入当前项目或文献库。在我的文献中，勾选两篇以上可创建对比矩阵。精读时可以选择段落、高亮、记笔记或向模型提问。AI 助手默认使用本机原文检索。</p>
         <p>输入题名、关键词或 DOI，也可以从本地 PDF 提取候选项。核对题名、年份和作者后，点击“查看谁引用了它”。</p>
         <p>每个来源每批最多 50 篇。“下一批”继续获取，“刷新”重新查第一批并保留历史记录。列表底部的页码只翻阅已获取的论文。</p>
         <p>未找到开放全文时，可在施引论文列表选择“补充施引 PDF”，从本机或文献库选择已列出的施引论文。初筛只提供措辞线索，人工复核与模型判读单独统计。</p>

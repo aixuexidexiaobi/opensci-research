@@ -45,13 +45,13 @@ export function Ask({lib,read,doc,page,selection='',newChat}:{lib:LibraryState,r
       <div className="tools wrap">
         {doc?<select aria-label="提问范围" value={scope} onChange={e=>setScope(e.target.value)}>{selection && <option value="selection">选中内容</option>}<option value="page">本页</option><option value="doc">全文</option></select>:
         <><input hidden ref={file} type="file" multiple accept=".pdf" onChange={async e=>{const fs=Array.from(e.target.files||[]);e.target.value='';wait(true);try{await lib.upload(fs);fail('')}finally{wait(false)}}}/>
-          <button type="button" className="outline" onClick={()=>file.current?.click()}><Paperclip size={16}/>添加 PDF</button>
+          <button type="button" className="outline" disabled={!!lib.importing} onClick={()=>file.current?.click()}><Paperclip size={16}/>添加 PDF</button>
           <details className="pick"><summary><BookOpen size={16}/>{lib.project || '文献库'} · {ids.length} 篇</summary>
             <div><button type="button" onClick={()=>lib.select([])}>默认使用最近 12 篇 PDF</button>
             {lib.docs.filter(d=>d.count).map(d=><label key={d.id}><input type="checkbox" checked={lib.selected.includes(d.id)} onChange={()=>lib.toggle(d.id)}/>{d.title}</label>)}</div></details></>}
         <select aria-label="选择分析服务" value={source} onChange={e=>provider(e.target.value)}>
           <option value="local">原文检索</option><option value="ollama">Ollama</option><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option></select>
-        <button className="primary" disabled={!q.trim()||busy} aria-label="提交问题">{busy?'处理中…':<ArrowUp size={19}/>}</button>
+        <button className="primary" disabled={!q.trim()||busy||!!lib.importing} aria-label="提交问题">{busy?'处理中…':<ArrowUp size={19}/>}</button>
       </div>
       {source!=='local' && <div className="stack" key={source}>
         <input name="model" aria-label="模型名称" defaultValue={source==='ollama'?'qwen2.5:7b':source==='deepseek'?'deepseek-chat':'gpt-4.1-mini'}/>
@@ -62,7 +62,7 @@ export function Ask({lib,read,doc,page,selection='',newChat}:{lib:LibraryState,r
     {error && <p className="alert" role="alert">{error}</p>}
     {!doc && !answer && <>
       <div className="examples">{['总结这些论文的主要研究目标','对比各篇的实验设置和主要结果','有哪些研究局限？'].map(s=><button key={s} onClick={()=>write(s)}>{s}</button>)}</div>
-      <p className="privacy">默认从本机 PDF 查找原文。选择模型后可生成带有证据编号的回答。</p>
+      <p className="privacy">可将 PDF 直接拖入窗口，自动加入文献库并选中。默认在本机检索原文。</p>
       {!!history.length && <div className="history"><h3>最近研究</h3>{history.map((a,i)=><button key={i} className="recent" onClick={()=>setAnswer(a)}><FileText size={17}/><span>{a.question}</span><time>{new Date(a.created*1000).toLocaleDateString()}</time></button>)}</div>}
     </>}
   </div>

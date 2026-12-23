@@ -34,22 +34,41 @@ export function useShelf(notify:(msg:string)=>void,fail:(text:string)=>void) {
       focus(result.doc.id)
     } catch(e) {fail((e as Error).message)}
   }
-  async function upload(files: File[], attach='') {
-    const ids:string[]=[]
+  const [importing,setImporting]=useState('')
+  async function upload(files:File[], attach='', activate=true) {
+    if(!files.length || importing)return
+    const ids=new Set<string>()
     const errors:string[]=[]
-    for (const f of files) {
-      try {
-        if (f.size>32*1024*1024) throw Error('文件超过 32 MB')
-        const params=new URLSearchParams({name:f.name,project,attach})
-        const r=await post<{doc:Doc,duplicated:boolean}>('library/import?'+params,f)
-        ids.push(r.doc.id)
-        if (r.duplicated) notify('重复 PDF 已跳过')
-      } catch(e) {errors.push(f.name+' · '+(e as Error).message)}
-    }
-    await reload()
-    if (ids.length) {focus(ids[0]);select([...new Set(ids)].slice(0,12))}
-    if (errors.length) fail(errors.join('　'))
-    return ids
+    let added=0, duplicates=0
+    notify('');fail('')
+    try {
+      for(const [i,f] of files.entries()) {
+        setImporting('正在导入 PDF · '+(i+1)+' / '+files.length)
+        try {
+          if(!/\.pdf$/i.test(f.name) && f.type!=='application/pdf')throw Error('仅支持 PDF 文件')
+          if(f.size>32*1024*1024)throw Error('文件超过 32 MB')
+          const params=new URLSearchParams({name:f.name,project,attach})
+          const r=await post<{doc:Doc,duplicated:boolean}>('library/import?'+params,f)
+          if(!project || r.doc.project===project)ids.add(r.doc.id)
+          if(r.duplicated)duplicates++
+          else added++
+        }catch(e){errors.push(f.name+' · '+(e as Error).message)}
+      }
+      if(added || duplicates)await reload()
+      if(activate && ids.size){
+        const chosen=[...ids].slice(0,12)
+        focus(chosen[0]);select(chosen)
+      }
+      const summary=[
+        added && (attach?'已附加 PDF':'已导入 '+added+' 篇'),
+        duplicates && ('已跳过 '+duplicates+' 份重复 PDF'),
+        errors.length && (errors.length===1?errors[0]:errors.length+' 份未导入'),
+        activate && ids.size>12 && '已选中前 12 篇',
+      ].filter(Boolean)
+      notify(summary.join('　·　'))
+      if(errors.length)fail(errors.join('　'))
+    }catch(e){fail((e as Error).message)}
+    finally{setImporting('')}
   }
   const docs=shelf.docs.filter(d=>!project || d.project===project)
   function toggle(id:string) {
@@ -57,7 +76,7 @@ export function useShelf(notify:(msg:string)=>void,fail:(text:string)=>void) {
     else if (selected.length<12) select([...selected,id])
     else notify('每次最多选择 12 篇')
   }
-  return {shelf,reload,drafts,project,setProject,selected,select,active,focus,edit,addProject,collect,upload,docs,toggle,fail,notify}
+  return {shelf,reload,drafts,project,setProject,selected,select,active,focus,edit,addProject,collect,upload,importing,docs,toggle,fail,notify}
 }
 export type LibraryState = ReturnType<typeof useShelf>
 
@@ -85,7 +104,7 @@ function Inspector({d,lib,read,search}:{d:Doc,lib:LibraryState,read:GoRead,searc
       <div className="meta">{d.project && <b className="tag">{d.project}</b>}{d.tags.split(/[,，]/).filter(Boolean).map((t,i)=><b className="tag" key={i}>{t}</b>)}</div>
       <div className="stack">
         {d.count ? <button className="primary" onClick={()=>read(d.id)}><BookOpen size={17}/>{d.last?'继续阅读 · 第 '+d.page+' 页':'阅读 PDF · '+d.count+' 页'}</button> :
-          <button className="outline" onClick={()=>file.current?.click()}>附加本地 PDF</button>}
+          <button className="outline" disabled={!!lib.importing} onClick={()=>file.current?.click()}>附加本地 PDF</button>}
         <input ref={file} hidden type="file" accept=".pdf" onChange={e=>{void lib.upload(Array.from(e.target.files||[]),d.id);e.target.value=''}}/>
         <button onClick={()=>search(d.doi || d.title)}>检索施引论文 <ArrowRight size={16}/></button>
       </div>
@@ -123,7 +142,7 @@ export function Library({lib,read,search,compare,ask}:{lib:LibraryState,read:GoR
   const [tab,setTab]=useState('全部文献')
   const [q,query]=useState('')
   const [sort,order]=useState('按添加时间')
-  const [busy,setBusy]=useState(false)
+  useEffect(()=>{if(lib.importing){setTab('全部文献');query('')}},[lib.importing])
   const file=useRef<HTMLInputElement>(null)
   const data=lib.docs.filter(d=>[d.title,d.author,d.year,d.tags,d.doi].join(' ').toLowerCase().includes(q.toLowerCase()) &&
     (tab==='全部文献' || (tab==='最近阅读'?!!d.last:tab==='已收藏'?d.starred:!d.last)))
@@ -133,10 +152,9 @@ export function Library({lib,read,search,compare,ask}:{lib:LibraryState,read:GoR
   const d=data.find(w=>w.id===lib.active)||data[0]
   return <>
     <div className="row wrap"><h2>{lib.project || '我的文献库'}　<small>共 {lib.docs.length} 篇</small></h2>
-      <button className="primary" disabled={busy} onClick={()=>file.current?.click()}><Plus size={18}/>{busy?'正在导入…':'导入 PDF'}</button>
-      <input ref={file} hidden multiple type="file" accept=".pdf" onChange={async e=>{
-        const files=Array.from(e.target.files||[]);e.target.value='';setBusy(true)
-        try {await lib.upload(files);setTab('全部文献');query('')} finally {setBusy(false)}
+      <button className="primary" disabled={!!lib.importing} onClick={()=>file.current?.click()}><Plus size={18}/>{lib.importing?'正在导入…':'导入 PDF'}</button>
+      <input ref={file} hidden multiple type="file" accept=".pdf" onChange={e=>{
+        void lib.upload(Array.from(e.target.files||[]));e.target.value=''
       }}/>
     </div>
     <div className="tabs wrap">{['全部文献','最近阅读','已收藏','未读'].map(t=><button key={t} className={tab===t?'chosen':''} onClick={()=>setTab(t)}>{t}</button>)}
@@ -146,7 +164,7 @@ export function Library({lib,read,search,compare,ask}:{lib:LibraryState,read:GoR
       <section>
         <div className="row"><select value={sort} aria-label="文献排序" onChange={e=>order(e.target.value)}><option>按添加时间</option><option>按发表年份</option><option>按题名</option></select>
           <button onClick={()=>lib.select(lib.selected.length?[]:data.slice(0,12).map(w=>w.id))}>{lib.selected.length?'清空选择':'选择前 '+Math.min(12,data.length)+' 篇'}</button></div>
-        {!data.length && <p className="empty">这里还没有符合条件的文献。可导入 PDF 或从文献检索加入。</p>}
+        {!data.length && <p className="empty">这里还没有符合条件的文献。可拖入 PDF 或从文献检索加入。</p>}
         {data.map(w=><div key={w.id} className={'shelfrow '+(d===w?'current':'')}>
           <input type="checkbox" aria-label={'选择 '+w.title} checked={lib.selected.includes(w.id)} onChange={()=>lib.toggle(w.id)}/>
           <FileText size={21} color={w.count?'#008775':'#758693'}/>

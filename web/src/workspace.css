@@ -151,3 +151,9 @@ input[type=checkbox]{accent-color:var(--teal)}
 .providers{margin:12px 0}
 .providers summary{cursor:pointer;color:#246961;font-size:14px;padding:7px 0}
 .providers[open] .summary{margin-top:5px}
+.pdf-drop{position:fixed;inset:0;z-index:20;pointer-events:none;background:#eaf9f6ec;display:grid;place-items:center;text-align:center;color:var(--teal)}
+.pdf-drop::before{content:"";position:absolute;inset:18px;border:2px dashed #22a891;border-radius:18px}
+.pdf-drop>div{max-width:82%;overflow-wrap:anywhere}
+.pdf-drop h2{margin:10px 0 6px}
+.pdf-drop p{margin-bottom:10px;color:#204841}
+.loading{overflow-wrap:anywhere;max-width:90vw;width:max-content}
